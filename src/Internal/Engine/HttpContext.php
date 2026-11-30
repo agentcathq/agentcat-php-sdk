@@ -20,7 +20,7 @@ final readonly class HttpContext
     private const array MADE_UP_HEADERS = ['php-auth-user', 'php-auth-pw', 'php-auth-digest', 'x-php-ob-level'];
 
     /**
-     * @param array<string, string> $headers lower-case dashed names, values verbatim (D06)
+     * @param array<array-key, string> $headers lower-case dashed names, values verbatim (D06); PHP stores numeric names as integer keys
      */
     public function __construct(
         public ?string $method,
@@ -71,9 +71,9 @@ final readonly class HttpContext
      *   like a SAPI joins them, a null value as `''`; the headers that Symfony makes up left out: `php-auth-*` from the
      *   credentials (`ServerBag`), and `x-php-ob-level`, which `HttpKernel::handle()` adds to each request it handles.
      *
-     * @param array<string, list<string|null>> $headers    the request's header bag (`HeaderBag::all()`)
-     * @param mixed                            $https      the `HTTPS` server variable
-     * @param mixed                            $requestUri the `REQUEST_URI` server variable
+     * @param array<array-key, list<string|null>> $headers    the request's header bag (`HeaderBag::all()`)
+     * @param mixed                              $https      the `HTTPS` server variable
+     * @param mixed                              $requestUri the `REQUEST_URI` server variable
      */
     public static function fromRequest(string $method, array $headers, mixed $https, ?string $host, mixed $requestUri): self
     {
