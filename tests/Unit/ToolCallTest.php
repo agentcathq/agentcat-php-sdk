@@ -53,6 +53,13 @@ final class ToolCallTest extends TestCase
         $this->assertSame($context, $call->context);
     }
 
+    public function testNumericHeaderNamesKeepTheirValues(): void
+    {
+        $call = new ToolCall('echo', [], headers: ['123' => 'value', 'accept' => 'application/json']);
+
+        $this->assertSame([123 => 'value', 'accept' => 'application/json'], $call->headers);
+    }
+
     public function testClassIsReadonly(): void
     {
         $this->assertTrue((new \ReflectionClass(ToolCall::class))->isReadOnly());
