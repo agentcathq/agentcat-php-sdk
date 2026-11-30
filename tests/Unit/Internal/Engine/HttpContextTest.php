@@ -137,6 +137,14 @@ final class HttpContextTest extends TestCase
         $this->assertSame(['x-multi' => 'a, b', 'x-empty' => '', 'x-none' => ''], $context->headers);
     }
 
+    public function testNumericHeaderNamesSurviveAsJsonObjectKeys(): void
+    {
+        $context = HttpContext::fromRequest('GET', ['0' => ['a', 'b'], '123' => [null]], null, null, null);
+
+        $this->assertSame([0 => 'a, b', 123 => ''], $context->headers);
+        $this->assertSame('{"headers":{"0":"a, b","123":""}}', json_encode($context->toRequestInfo()));
+    }
+
     /**
      * Symfony's `ServerBag` makes up `php-auth-user`, `php-auth-pw` and `php-auth-digest` from the credentials; no
      * client sends them, and two hold the credentials in clear text. The `Authorization` header stays (D06).

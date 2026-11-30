@@ -14,7 +14,7 @@ final readonly class ToolCall
      * @param string $toolName Name of the tool the client called.
      * @param array<array-key, mixed> $arguments The raw call arguments, including the parameters AgentCat injects.
      * @param array<array-key, mixed> $meta The raw `_meta` of the call.
-     * @param array<string, string> $headers HTTP request headers with lower-case names; empty on stdio.
+     * @param array<array-key, string> $headers HTTP request headers with lower-case names; PHP stores numeric names as integer keys; empty on stdio.
      * @param string|null $clientName Name of the MCP client, when it is known.
      * @param string|null $clientVersion Version of the MCP client, when it is known.
      * @param string|null $protocolVersion MCP protocol version of the call, when it is known.
