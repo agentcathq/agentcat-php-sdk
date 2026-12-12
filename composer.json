@@ -126,6 +126,14 @@
         },
         "audit": {
             "ignore": {
+                "PKSA-88pq-9bwm-q4nh": {
+                    "apply": "block",
+                    "reason": "Test the supported laravel/mcp 1.0 releases in isolated compatibility jobs. The highest-dependency audit must still report this advisory."
+                },
+                "PKSA-dy2g-9q4m-kp74": {
+                    "apply": "block",
+                    "reason": "Test the supported laravel/mcp 1.0 and 1.1 releases in isolated compatibility jobs. The highest-dependency audit must still report this advisory."
+                },
                 "PKSA-s52d-n7sx-trsg": {
                     "apply": "block",
                     "reason": "Test the supported mcp/sdk 0.8.1 release in isolated compatibility jobs. The highest-dependency audit must still report this advisory."
