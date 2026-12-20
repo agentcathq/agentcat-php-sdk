@@ -4,6 +4,9 @@ parameters:
     level: max
     paths: [src, tests]
     tmpDir: .cache/phpstan
+    # Larastan bootstraps Testbench in each worker; its shared vendor symlink is deleted and recreated without a lock.
+    parallel:
+        maximumNumberOfProcesses: 1
     checkMissingCallableSignature: true
     checkUninitializedProperties: true
     checkMissingOverrideMethodAttribute: true
