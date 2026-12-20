@@ -309,19 +309,21 @@ final class SignalDrainTest extends TestCase
         $this->resetHandlers();
         $mask = [];
         $queue = function () use (&$mask): EventQueue {
-            pcntl_sigprocmask(\SIG_BLOCK, [], $mask);
+            pcntl_sigprocmask(\SIG_BLOCK, [\SIGTERM], $mask);
 
             return $this->queue;
         };
         (new SignalDrain($queue, $this->raise(...), static fn(string $function): bool => true, 'cli'))->install();
         $before = [];
         pcntl_sigprocmask(\SIG_BLOCK, [\SIGINT, \SIGTERM], $before);
+        $this->assertIsArray($before);
 
         try {
             $onInt = pcntl_signal_get_handler(\SIGINT);
             $this->assertInstanceOf(\Closure::class, $onInt);
             $onInt(\SIGINT, null);
 
+            $this->assertIsArray($mask);
             $this->assertNotContains(\SIGINT, $mask);
             $this->assertContains(\SIGTERM, $mask);
         } finally {
