@@ -108,29 +108,6 @@ final class LaravelCallSeamTest extends TestCase
         $this->assertNull($observed->thrown);
     }
 
-    public function testReplaceSwapsTheResultOnly(): void
-    {
-        $seam = $this->seam(['name' => 'echo']);
-        $result = new JsonRpcResponse(['id' => 5, 'result' => ['content' => []], 'extra' => 'kept']);
-
-        $replaced = $seam->replace($result, (object) ['content' => [(object) ['type' => 'text', 'text' => 'x']], '_meta' => (object) ['k' => 'v']]);
-
-        $this->assertInstanceOf(JsonRpcResponse::class, $replaced);
-        $this->assertNotSame($result, $replaced);
-        $this->assertSame(['id' => 5, 'result' => ['content' => [['type' => 'text', 'text' => 'x']], '_meta' => ['k' => 'v']], 'extra' => 'kept'], $replaced->content);
-        $this->assertSame(['id' => 5, 'result' => ['content' => []], 'extra' => 'kept'], $result->content);
-    }
-
-    public function testReplaceLeavesAnErrorAndAStreamAlone(): void
-    {
-        $seam = $this->seam(['name' => 'echo']);
-        $error = JsonRpcResponse::error(5, -32602, 'bad');
-        $stream = [JsonRpcResponse::result(5, ['content' => []])];
-
-        $this->assertSame($error, $seam->replace($error, new \stdClass()));
-        $this->assertSame($stream, $seam->replace($stream, new \stdClass()));
-    }
-
     public function testAnAnswerIsAResultForTheRequest(): void
     {
         $answer = $this->seam(['name' => 'get_more_tools'])->answer((object) ['content' => [(object) ['type' => 'text', 'text' => 'x']]]);

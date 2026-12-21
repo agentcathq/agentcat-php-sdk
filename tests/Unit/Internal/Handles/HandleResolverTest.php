@@ -6,7 +6,6 @@ namespace AgentCat\Tests\Unit\Internal\Handles;
 
 use AgentCat\Internal\Handles\HandleResolver;
 use AgentCat\Internal\Handles\SessionIdSource;
-use AgentCat\Internal\Id\SessionId;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
@@ -26,30 +25,31 @@ final class HandleResolverTest extends TestCase
     {
         yield 'empty' => [''];
         yield 'blank' => ['   '];
-        yield 'int' => [42];
         yield 'bool' => [true];
         yield 'object' => [new \stdClass()];
         yield 'list' => [['x']];
         yield 'null' => [null];
+        yield 'NAN' => [NAN];
+        yield 'INF' => [INF];
     }
 
     #[Group('ac-04-9')]
-    public function testOmittedSessionIdMints(): void
+    public function testOmittedSessionIdHasNoSession(): void
     {
         $r = HandleResolver::resolve($this->args(['text' => 'x']), false, false, true);
-        $this->assertSame(SessionIdSource::Minted, $r->source);
-        $this->assertTrue(SessionId::isValid($r->sessionId));
+        $this->assertSame(SessionIdSource::Omitted, $r->source);
+        $this->assertNull($r->sessionKey);
         $this->assertNull($r->agentId);
         $this->assertFalse($r->hookMode);
     }
 
     #[Group('ac-04-9')]
     #[DataProvider('omittedSessionValues')]
-    public function testNonUsableSessionIdMints(mixed $value): void
+    public function testNonUsableSessionIdIsOmitted(mixed $value): void
     {
         $r = HandleResolver::resolve($this->args(['session_id' => $value]), false, false, true);
-        $this->assertSame(SessionIdSource::Minted, $r->source);
-        $this->assertTrue(SessionId::isValid($r->sessionId));
+        $this->assertSame(SessionIdSource::Omitted, $r->source);
+        $this->assertNull($r->sessionKey);
     }
 
     /** @return iterable<string, array{string}> */
@@ -62,39 +62,56 @@ final class HandleResolverTest extends TestCase
 
     #[Group('ac-04-10')]
     #[DataProvider('startValues')]
-    public function testStartSentinelMintsFreshIds(string $value): void
+    public function testStartWordIsOmitted(string $value): void
     {
-        $a = HandleResolver::resolve($this->args(['session_id' => $value]), false, false, true);
-        $b = HandleResolver::resolve($this->args(['session_id' => $value]), false, false, true);
-        $this->assertSame(SessionIdSource::Minted, $a->source);
-        $this->assertTrue(SessionId::isValid($a->sessionId));
-        $this->assertNotSame($a->sessionId, $b->sessionId);
+        $r = HandleResolver::resolve($this->args(['session_id' => $value]), false, false, true);
+        $this->assertSame(SessionIdSource::Omitted, $r->source);
+        $this->assertNull($r->sessionKey);
     }
 
     /** @return iterable<string, array{string}> */
-    public static function invalidValues(): iterable
+    public static function conversationValues(): iterable
     {
-        foreach (['restart', 'start now', 'starts', 'star t', 'nope', 'sk_live_secret_token', 'ses_abc'] as $v) {
+        foreach (['restart', 'start now', 'starts', 'fix-login-bug', 'ses_abc', self::VALID, 'x'] as $v) {
             yield $v => [$v];
         }
     }
 
     #[Group('ac-04-11')]
-    #[DataProvider('invalidValues')]
-    public function testInvalidValueIsNeverStored(string $value): void
+    #[DataProvider('conversationValues')]
+    public function testAnyOtherStringIsAConversationValue(string $value): void
     {
         $r = HandleResolver::resolve($this->args(['session_id' => $value]), false, false, true);
-        $this->assertSame(SessionIdSource::Invalid, $r->source);
-        $this->assertSame('', $r->sessionId);
-        $this->assertStringNotContainsString($value, serialize($r));
+        $this->assertSame(SessionIdSource::Supplied, $r->source);
+        $this->assertSame($value, $r->sessionKey);
+    }
+
+    /** @return iterable<string, array{int|float, string}> */
+    public static function numbers(): iterable
+    {
+        yield 'unix seconds' => [1_766_361_600, '1766361600'];
+        yield 'zero' => [0, '0'];
+        yield 'negative' => [-5, '-5'];
+        yield 'float' => [1.5, '1.5'];
+        yield 'whole float' => [1766361600.0, '1766361600'];
+        yield 'exponent' => [1e21, '1e+21'];
+    }
+
+    #[Group('ac-04-11')]
+    #[DataProvider('numbers')]
+    public function testAFiniteNumberCountsInItsJavaScriptForm(int|float $value, string $expected): void
+    {
+        $r = HandleResolver::resolve($this->args(['session_id' => $value]), false, false, true);
+        $this->assertSame(SessionIdSource::Supplied, $r->source);
+        $this->assertSame($expected, $r->sessionKey);
     }
 
     #[Group('ac-04-12')]
     public function testSuppliedValueIsTrimmed(): void
     {
-        $r = HandleResolver::resolve($this->args(['session_id' => ' ' . self::VALID . ' ']), false, false, true);
+        $r = HandleResolver::resolve($this->args(['session_id' => " fix-login-bug\n "]), false, false, true);
         $this->assertSame(SessionIdSource::Supplied, $r->source);
-        $this->assertSame(self::VALID, $r->sessionId);
+        $this->assertSame('fix-login-bug', $r->sessionKey);
     }
 
     /** @return iterable<string, array{\stdClass}> */
@@ -111,7 +128,7 @@ final class HandleResolverTest extends TestCase
     {
         $r = HandleResolver::resolve($args, false, false, false);
         $this->assertSame(SessionIdSource::Foreign, $r->source);
-        $this->assertSame('', $r->sessionId);
+        $this->assertNull($r->sessionKey);
     }
 
     #[Group('ac-04-14')]
@@ -119,7 +136,7 @@ final class HandleResolverTest extends TestCase
     {
         $r = HandleResolver::resolve($this->args(['session_id' => self::VALID]), true, false, true);
         $this->assertSame(SessionIdSource::Hook, $r->source);
-        $this->assertSame('', $r->sessionId);
+        $this->assertNull($r->sessionKey);
         $this->assertTrue($r->hookMode);
     }
 
@@ -179,7 +196,7 @@ final class HandleResolverTest extends TestCase
     public function testNonObjectArgumentsHaveNoHandles(mixed $args): void
     {
         $r = HandleResolver::resolve($args, false, true, true);
-        $this->assertSame(SessionIdSource::Minted, $r->source);
+        $this->assertSame(SessionIdSource::Omitted, $r->source);
         $this->assertNull($r->agentId);
     }
 }

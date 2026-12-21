@@ -88,7 +88,7 @@ final class ServerInfoTest extends LaravelTestCase
         $beta = JsonAssert::at($body, 'features', 'tools', 1);
         $this->assertSame([str_repeat('b', 2000), 'Beta Tool'], [JsonAssert::at($beta, 'description'), JsonAssert::at($beta, 'title')]);
         $this->assertSame(['n', 'session_id', 'context'], JsonAssert::keys(JsonAssert::at($beta, 'inputSchema', 'properties')));
-        $this->assertSame(['sum', 'mcp_session'], JsonAssert::keys(JsonAssert::at($beta, 'outputSchema', 'properties')));
+        $this->assertSame(['sum'], JsonAssert::keys(JsonAssert::at($beta, 'outputSchema', 'properties')));
         $this->assertEquals(JsonAssert::at($harness->request('resources/list'), 'result', 'resources'), JsonAssert::at($body, 'features', 'resources'));
         $this->assertEquals(JsonAssert::at($harness->request('resources/templates/list'), 'result', 'resourceTemplates'), JsonAssert::at($body, 'features', 'resourceTemplates'));
         $this->assertEquals(JsonAssert::at($harness->request('prompts/list'), 'result', 'prompts'), JsonAssert::at($body, 'features', 'prompts'));

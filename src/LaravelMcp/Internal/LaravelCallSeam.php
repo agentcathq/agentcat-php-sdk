@@ -119,20 +119,6 @@ final class LaravelCallSeam implements CallSeam
             : new Observed(LaravelTrees::result($result), thrown: $thrown);
     }
 
-    /**
-     * @param iterable<JsonRpcResponse>|JsonRpcResponse $result
-     *
-     * @return iterable<JsonRpcResponse>|JsonRpcResponse
-     */
-    #[\Override]
-    public function replace(mixed $result, \stdClass $tree): iterable|JsonRpcResponse
-    {
-        // A JSON-RPC error is never decorated: it reaches the client as the library built it.
-        return $result instanceof JsonRpcResponse && isset($result->content['result'])
-            ? new JsonRpcResponse([...$result->content, 'result' => LaravelTrees::nativeResult($tree)])
-            : $result;
-    }
-
     #[\Override]
     public function answer(\stdClass $tree): JsonRpcResponse
     {

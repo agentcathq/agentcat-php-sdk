@@ -20,7 +20,7 @@ final class FixtureIntegrityTest extends TestCase
             $this->assertSame($match[1], hash('sha256', Golden::text($match[2])), $match[2]);
         }
 
-        $this->assertSame(6, $rows);
+        $this->assertSame(7, $rows);
     }
 
     public function testEveryWireFixtureMatchesRecordedChecksum(): void

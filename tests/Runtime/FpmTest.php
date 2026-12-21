@@ -58,7 +58,7 @@ final class FpmTest extends RuntimeTestCase
         ]), $this->modernCall('echo', ['msg' => 'hi', 'session_id' => 'start']));
 
         $this->assertSame(200, $answer['status'], $answer['body']);
-        $this->assertSame('echo: hi', JsonAssert::at($this->answerResult($answer), 'content', 1, 'text'));
+        $this->assertSame('echo: hi', JsonAssert::at($this->answerResult($answer), 'content', 0, 'text'));
         $this->assertLessThan(self::ANSWER_SECONDS, $answer['endedAt'] - $started, 'FPM held the request for the hooks or the delivery');
         $request = $this->requestAt($scenario, 0);
         $this->assertSame('e2e-user', JsonAssert::at($this->event($request), 'identify_actor_given_id'));
@@ -95,7 +95,7 @@ final class FpmTest extends RuntimeTestCase
         $second = $fpm->request($script, 'POST', '/mcp', $this->headers('echo', ['X-E2E-Collector' => $scenario, 'Cookie' => $pair === false ? $cookie : $pair]), $this->modernCall('echo', ['msg' => 'two', 'session_id' => 'start']));
 
         $this->assertSame(200, $second['status'], $second['body']);
-        $this->assertSame('echo: two', JsonAssert::at($this->answerResult($second), 'content', 1, 'text'));
+        $this->assertSame('echo: two', JsonAssert::at($this->answerResult($second), 'content', 0, 'text'));
         $this->assertSame('2', $second['headers']['x-e2e-session-count'] ?? null, 'the second request read the session that the first one wrote');
         $this->assertLessThan(self::ANSWER_SECONDS, $second['endedAt'] - $started, 'the second request waited for the first one\'s session lock');
         $this->requestAt($scenario, 1); // the second request's event
@@ -154,7 +154,7 @@ final class FpmTest extends RuntimeTestCase
         $this->assertSame(200, $answer['status'], $answer['body']);
         $this->assertStringStartsWith('text/event-stream', $answer['headers']['content-type'] ?? '');
         $this->assertSame(3, substr_count($answer['body'], 'data: '), 'two notifications, then the result');
-        $this->assertSame('done', JsonAssert::at($this->answerResult($answer), 'content', 1, 'text'));
+        $this->assertSame('done', JsonAssert::at($this->answerResult($answer), 'content', 0, 'text'));
         $event = $this->event($this->requestAt($scenario, 0));
         $this->assertSame('stream', JsonAssert::at($event, 'resource_name'));
         $this->assertGreaterThanOrEqual(100, JsonAssert::at($event, 'duration'), 'the duration covers both 50 ms waits of the stream');
@@ -179,7 +179,7 @@ final class FpmTest extends RuntimeTestCase
         $answer = $fpm->request($script, 'POST', '/mcp/conformance', $this->headers('echo', []), $this->modernCall('echo', ['msg' => 'hi', 'session_id' => 'start']));
 
         $this->assertSame(200, $answer['status'], $answer['body']);
-        $this->assertSame('echo: hi', JsonAssert::at($this->answerResult($answer), 'content', 1, 'text'));
+        $this->assertSame('echo: hi', JsonAssert::at($this->answerResult($answer), 'content', 0, 'text'));
         $this->assertLessThan(self::ANSWER_SECONDS, $answer['endedAt'] - $started, 'FPM held the request for the delivery');
         $delivery = $this->requestAt($scenario, 1);
         $event = $this->event($delivery);
@@ -257,7 +257,7 @@ final class FpmTest extends RuntimeTestCase
         foreach ([0, 1, 2] as $round) {
             $call = $fpm->request($script, 'POST', '/mcp', $this->headers('echo', ['X-E2E-Collector' => $scenario]), $this->modernCall('echo', ['msg' => 'hi', 'session_id' => 'start']));
             $this->assertSame(200, $call['status'], $call['body']);
-            $this->assertSame('echo: hi', JsonAssert::at($this->answerResult($call), 'content', 1, 'text'));
+            $this->assertSame('echo: hi', JsonAssert::at($this->answerResult($call), 'content', 0, 'text'));
             $this->waitForRequests($scenario, $round + 1, self::COLLECTOR_DEADLINE_SECONDS); // the shutdown delivery of the call is over
             $this->assertCount($round, self::$collector->serverInfo($scenario), 'a tool call sends no heartbeat');
 

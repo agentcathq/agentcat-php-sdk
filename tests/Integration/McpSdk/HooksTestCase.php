@@ -100,12 +100,13 @@ abstract class HooksTestCase extends TestCase
             throw new \RuntimeException('who?');
         }));
 
-        $answer = $harness->callTool('echo', ['msg' => 'hi', 'session_id' => 'start']);
+        $answer = $harness->callTool('echo', ['msg' => 'hi', 'session_id' => self::SESSION]);
 
-        $this->assertSame('echo: hi', JsonAssert::at(HttpHarness::result($answer), 'content', 1, 'text'));
+        $this->assertSame('echo: hi', JsonAssert::at(HttpHarness::result($answer), 'content', 0, 'text'));
         $event = $this->fixture->event();
         $this->assertNull($event->identifyActorGivenId);
         $this->assertSame('{}', $this->json($event->identifyActorData));
+        $this->assertSame(SessionId::deriveConversation(self::SESSION, TrackingFixture::PROJECT, null, $event->timestamp), $event->sessionId, 'the session is derived without an actor');
         $this->assertContains('Error: identify callback threw - RuntimeException: who?', $this->fixture->lines());
     }
 
@@ -154,7 +155,7 @@ abstract class HooksTestCase extends TestCase
         $state = $this->fixture->track($builder, $options);
         $harness = $this->fixture->harness($builder);
         $harness->listTools();
-        $listed = [$state->registry, $state->outputRegistry, $state->everyPageRead];
+        $listed = [$state->registry, $state->everyPageRead];
         $injection = clone $state->injection;
 
         $harness->callTool('echo', ['msg' => '1', 'session_id' => 'start']);
@@ -163,12 +164,13 @@ abstract class HooksTestCase extends TestCase
         $events = $this->fixture->events();
         $this->assertSame(['user-1', 'user-2'], array_map(static fn(Event $event): ?string => $event->identifyActorGivenId, $events));
         $this->assertSame([TrackingFixture::PROJECT, $options], [$state->projectId, $state->options]);
-        $this->assertSame($listed, [$state->registry, $state->outputRegistry, $state->everyPageRead], 'the calls changed nothing in the listing');
+        $this->assertSame($listed, [$state->registry, $state->everyPageRead], 'the calls changed nothing in the listing');
         $this->assertEquals($injection, $state->injection, 'nor in the injection state');
     }
 
     #[Group('ac-01-30')]
-    public function testAThrowingResolveSessionIdMintsASessionAndAnnouncesNothing(): void
+    #[Group('ac-04-55')]
+    public function testAThrowingResolveSessionIdLeavesTheEventWithoutASession(): void
     {
         $harness = $this->tracked(new Options(resolveSessionId: static function (): never {
             throw new \RuntimeException('no session');
@@ -178,8 +180,8 @@ abstract class HooksTestCase extends TestCase
 
         $this->assertEquals([(object) ['type' => 'text', 'text' => 'echo: hi']], JsonAssert::at(HttpHarness::result($answer), 'content'));
         $event = $this->fixture->event();
-        $this->assertMatchesRegularExpression(SessionId::PATTERN, $event->sessionId);
-        $this->assertSame('minted', $event->tags[Constants::TAG_SESSION_SOURCE] ?? null);
+        $this->assertSame('', $event->sessionId);
+        $this->assertSame([Constants::TAG_SESSION_SOURCE => 'omitted'], $event->tags, 'hook mode sets no session version');
         $this->assertContains('resolveSessionId hook error: RuntimeException: no session', $this->fixture->lines());
     }
 

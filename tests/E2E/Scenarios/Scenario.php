@@ -9,7 +9,7 @@ use AgentCat\Internal\Constants;
 use AgentCat\Options;
 
 /**
- * The 22 end-to-end scenarios of the TypeScript SDK's real-HTTP matrix, by their TypeScript names, with the options each
+ * The 24 end-to-end scenarios of the TypeScript SDK's real-HTTP matrix, by their TypeScript names, with the options each
  * one tracks its server with. A lane's server picks its scenario by name; the values the scenarios assert are the
  * constants here, as in TypeScript. `RebuildOnDemand` runs on the per-request lanes only, `SessionContinuityStateful`
  * on the long-lived lane only; every other scenario runs on every lane.
@@ -50,13 +50,15 @@ enum Scenario: string
     case ReportMissingCall = 'report-missing-call';
     case ContextOff = 'context-off';
     case ContextCustomDescription = 'context-custom-description';
-    case AgentTrackingMint = 'agent-tracking-mint';
+    case AgentTrackingOmitted = 'agent-tracking-omitted';
     case AgentTrackingSupplied = 'agent-tracking-supplied';
     case AgentTrackingHook = 'agent-tracking-x-hook';
     case TaskHookDeterministic = 'task-hook-deterministic';
     case TaskHookNull = 'task-hook-null';
     case TaskSuppliedContinuity = 'task-supplied-continuity';
-    case MintBackStructuredMirror = 'mint-back-structured-mirror';
+    case StructuredUntouchedAgentTracking = 'structured-untouched-agent-tracking';
+    case StructuredUntouchedDefault = 'structured-untouched-default';
+    case DerivedSessionIdentified = 'derived-session-identified';
     case StrictSchemaInjection = 'strict-schema-injection';
     case StripProofLoose = 'strip-proof-loose';
     case ErrorPath = 'error-path';
@@ -74,7 +76,8 @@ enum Scenario: string
             self::ReportMissingOff => new Options(enableReportMissing: false, apiBaseUrl: $apiBaseUrl),
             self::ContextOff => new Options(enableToolCallContext: false, apiBaseUrl: $apiBaseUrl),
             self::ContextCustomDescription => new Options(customContextDescription: self::CUSTOM_CONTEXT_DESCRIPTION, apiBaseUrl: $apiBaseUrl),
-            self::AgentTrackingMint, self::AgentTrackingSupplied => new Options(enableAgentTracking: true, apiBaseUrl: $apiBaseUrl),
+            self::AgentTrackingOmitted, self::AgentTrackingSupplied, self::StructuredUntouchedAgentTracking => new Options(enableAgentTracking: true, apiBaseUrl: $apiBaseUrl),
+            self::DerivedSessionIdentified => new Options(identify: static fn(): Identity => new Identity(self::IDENTITY_USER_ID), apiBaseUrl: $apiBaseUrl),
             self::AgentTrackingHook => new Options(
                 enableAgentTracking: true,
                 resolveSessionId: static fn(): string => self::AGENT_SESSION_HOOK_VALUE,

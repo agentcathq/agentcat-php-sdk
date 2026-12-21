@@ -5,15 +5,14 @@ declare(strict_types=1);
 namespace AgentCat\Internal\Handles;
 
 /**
- * Where a session id came from.
+ * Where a session id came from. The SDK never creates a random session ID: `omitted` leaves the event without one.
  *
  * @internal
  */
 enum SessionIdSource: string
 {
-    case Minted = 'minted';
     case Supplied = 'supplied';
-    case Invalid = 'invalid';
+    case Omitted = 'omitted';
     case Foreign = 'foreign';
     case Hook = 'hook';
 }

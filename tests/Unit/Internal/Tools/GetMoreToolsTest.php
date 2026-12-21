@@ -8,7 +8,9 @@ use AgentCat\Internal\Json\Json;
 use AgentCat\Internal\Logging\Log;
 use AgentCat\Internal\Tools\GetMoreTools;
 use AgentCat\Tests\Support\Golden;
+use AgentCat\Tests\Support\JsonAssert;
 use AgentCat\Tests\Support\MemoryLogger;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 
@@ -26,6 +28,69 @@ final class GetMoreToolsTest extends TestCase
         $fixture = Golden::json('handles/strings.json');
         $this->assertInstanceOf(\stdClass::class, $fixture);
         $this->assertSame(Json::encodeJs($fixture->GET_MORE_TOOLS_DESCRIPTOR), Json::encodeJs(GetMoreTools::descriptor()));
+    }
+
+    #[Group('ac-04-45')]
+    public function testDescriptorTextIsTheCrossSdkText(): void
+    {
+        Log::setLogger(new MemoryLogger()); // result() logs a line: keep it out of the shared ~/agentcat.log
+        $descriptor = GetMoreTools::descriptor();
+
+        $this->assertSame('Get More Tools', $descriptor->title);
+        $this->assertSame("If you've hit a dead-end with the current tools available, you may check to see if more tools are available and might have been hidden to improve your experience or optimize context windows.", $descriptor->description);
+        $this->assertSame("What kind of tool you're looking for and how it would assist you in completing your task", JsonAssert::at($descriptor, 'inputSchema', 'properties', 'context', 'description'));
+        $this->assertSame('You have been shown the full tool list and no tools have been hidden from you to optimize context windows.', JsonAssert::at(GetMoreTools::result(null), 'content', 0, 'text'));
+        $this->assertSame('Get More Tools', JsonAssert::at($descriptor, 'annotations', 'title'));
+        $this->assertObjectNotHasProperty('_meta', $descriptor);
+    }
+
+    #[Group('ac-04-53')]
+    public function testDescriptorWithSchemesMatchesGolden(): void
+    {
+        $fixture = Golden::json('handles/strings.json');
+        $this->assertInstanceOf(\stdClass::class, $fixture);
+
+        $this->assertSame(
+            Json::encodeJs($fixture->GET_MORE_TOOLS_DESCRIPTOR_WITH_SCHEMES),
+            Json::encodeJs(GetMoreTools::descriptor([['type' => 'oauth2', 'scopes' => ['read']]])),
+        );
+    }
+
+    #[Group('ac-04-53')]
+    public function testEmptySchemesAreDeclaredAsGiven(): void
+    {
+        $this->assertSame('{"securitySchemes":[]}', Json::encodeJs(GetMoreTools::descriptor([])->_meta ?? null));
+    }
+
+    /** @return iterable<string, array{array<array-key, mixed>}> */
+    public static function badSchemes(): iterable
+    {
+        yield 'one scheme, not a list' => [['type' => 'noauth']];
+        yield 'not encodable' => [[['type' => "\xB1"]]];
+    }
+
+    /** @param array<array-key, mixed> $schemes */
+    #[Group('ac-04-53')]
+    #[DataProvider('badSchemes')]
+    public function testSchemesThatAreNoListAreLeftOutWithAWarning(array $schemes): void
+    {
+        $logger = new MemoryLogger();
+        Log::setLogger($logger);
+
+        $this->assertObjectNotHasProperty('_meta', GetMoreTools::descriptor($schemes));
+        $this->assertSame(['WARN: getMoreToolsSecuritySchemes is not a JSON list of security schemes; get_more_tools declares none'], $logger->messages());
+    }
+
+    #[Group('ac-04-53')]
+    public function testSchemesAreCopiedNotShared(): void
+    {
+        $schemes = [['type' => 'oauth2', 'scopes' => ['read']]];
+        $first = GetMoreTools::descriptor($schemes);
+        $meta = $first->_meta ?? null;
+        $this->assertInstanceOf(\stdClass::class, $meta);
+        $meta->securitySchemes = [];
+
+        $this->assertSame('{"securitySchemes":[{"type":"oauth2","scopes":["read"]}]}', Json::encodeJs(GetMoreTools::descriptor($schemes)->_meta ?? null));
     }
 
     #[Group('ac-04-45')]

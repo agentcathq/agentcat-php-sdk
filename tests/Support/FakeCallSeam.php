@@ -10,7 +10,7 @@ use AgentCat\Internal\Engine\Observed;
 
 /**
  * A scripted `CallSeam` whose results are plain tool-result trees. Every knob is public. `calls` records what the
- * interceptor asked the library to do, in order: `['original']`, `['stripped', $names]`, `['answer']`, `['replace']`.
+ * interceptor asked the library to do, in order: `['original']`, `['stripped', $names]`, `['answer']`.
  *
  * @implements CallSeam<\stdClass>
  */
@@ -42,7 +42,6 @@ final class FakeCallSeam implements CallSeam
     /** @var list<?string> the cursor of each listing, in order */
     public array $cursors = [];
 
-    public ?\Throwable $replaceFailure = null;
 
     /**
      * What `later()` does with a result: null answers null (an ordinary result); a closure gets the result and the
@@ -108,17 +107,6 @@ final class FakeCallSeam implements CallSeam
     public function observe(mixed $result): Observed
     {
         return $this->observed ?? new Observed($result);
-    }
-
-    #[\Override]
-    public function replace(mixed $result, \stdClass $tree): \stdClass
-    {
-        $this->calls[] = ['replace'];
-        if ($this->replaceFailure instanceof \Throwable) {
-            throw $this->replaceFailure;
-        }
-
-        return $tree;
     }
 
     #[\Override]

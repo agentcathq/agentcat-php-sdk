@@ -109,20 +109,6 @@ final class McpCallSeam implements CallSeam
             : new Observed(Trees::result($result->result), thrown: $thrown);
     }
 
-    /**
-     * @param Response<mixed>|Error $result
-     *
-     * @return Response<mixed>|Error
-     */
-    #[\Override]
-    public function replace(mixed $result, \stdClass $tree): Response|Error
-    {
-        // A JSON-RPC error is never decorated: it reaches the client as the library built it.
-        return $result instanceof Response
-            ? new Response($result->getId(), new WireCallToolResult(Trees::callToolResult($result->result), $tree))
-            : $result;
-    }
-
     /** @return Response<WireCallToolResult> */
     #[\Override]
     public function answer(\stdClass $tree): Response

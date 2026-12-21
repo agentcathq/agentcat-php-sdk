@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace AgentCat\Internal\Handles;
 
 use AgentCat\Internal\Constants;
-use AgentCat\Internal\Id\SessionId;
 use AgentCat\Internal\Support\Js;
 
 /** @internal */
@@ -20,31 +19,45 @@ final class HandleResolver
         bool $enableAgentTracking,
         bool $sessionParamIsOurs,
     ): HandleResolution {
+        $sessionKey = null;
         if ($hookMode) {
-            $sessionId = '';
+            // Provisional: the hook runs in the event pipeline, which sets the session and the final source.
             $source = SessionIdSource::Hook;
         } elseif (!$sessionParamIsOurs) {
-            $sessionId = '';
+            // The tool declares its own session_id: nothing in the arguments is ours to read.
             $source = SessionIdSource::Foreign;
         } else {
-            $supplied = self::extractHandle($arguments, Constants::PARAM_SESSION_ID);
+            $supplied = self::conversationValue($arguments);
             if ($supplied !== null && strtolower($supplied) !== Constants::SESSION_START_SENTINEL) {
-                if (SessionId::isValid($supplied)) {
-                    $sessionId = $supplied;
-                    $source = SessionIdSource::Supplied;
-                } else {
-                    $sessionId = '';
-                    $source = SessionIdSource::Invalid;
-                }
+                // Any value is a conversation value: it is hashed, never adopted, so no shape is required of it.
+                $sessionKey = $supplied;
+                $source = SessionIdSource::Supplied;
             } else {
-                $sessionId = SessionId::mint();
-                $source = SessionIdSource::Minted;
+                // Absent, empty, or the start word of the earlier handshake: the backend assigns the session.
+                $source = SessionIdSource::Omitted;
             }
         }
 
         $agentId = $enableAgentTracking ? self::extractHandle($arguments, Constants::PARAM_AGENT_ID) : null;
 
-        return new HandleResolution($sessionId, $source, $agentId, $hookMode);
+        return new HandleResolution($source, $sessionKey, $agentId, $hookMode);
+    }
+
+    /**
+     * The conversation value of the `session_id` argument, trimmed. The schema asks for a string, but agents send a
+     * Unix timestamp as a number often enough that a finite number counts too, in its JavaScript decimal form.
+     */
+    public static function conversationValue(mixed $arguments): ?string
+    {
+        if (!$arguments instanceof \stdClass || !property_exists($arguments, Constants::PARAM_SESSION_ID)) {
+            return null;
+        }
+        $value = $arguments->{Constants::PARAM_SESSION_ID};
+        if (is_int($value) || (is_float($value) && is_finite($value))) {
+            return Js::string($value);
+        }
+
+        return self::extractHandle($arguments, Constants::PARAM_SESSION_ID);
     }
 
     private static function extractHandle(mixed $arguments, string $name): ?string

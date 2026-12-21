@@ -15,7 +15,7 @@ final class HandleTagsTest extends TestCase
 {
     private function agentTag(string $agentId): string
     {
-        return HandleTags::build(new HandleResolution('', SessionIdSource::Minted, $agentId), null)['agentcat_agent_id'] ?? '<absent>';
+        return HandleTags::build(new HandleResolution(SessionIdSource::Omitted, agentId: $agentId), null)['agentcat_agent_id'] ?? '<absent>';
     }
 
     #[Group('ac-04-32')]
@@ -51,18 +51,43 @@ final class HandleTagsTest extends TestCase
     #[Group('ac-04-33')]
     public function testSourceTagForEverySource(): void
     {
-        foreach (SessionIdSource::cases() as $source) {
-            $tags = HandleTags::build(new HandleResolution('', $source), null);
-            $this->assertSame([ 'agentcat_session_id_source' => $source->value], $tags);
+        foreach ([SessionIdSource::Foreign, SessionIdSource::Hook] as $source) {
+            $tags = HandleTags::build(new HandleResolution($source), null);
+            $this->assertSame(['agentcat_session_id_source' => $source->value], $tags);
         }
+        $this->assertSame(
+            ['agentcat_session_id_source' => 'omitted', 'agentcat_session_version' => '2'],
+            HandleTags::build(new HandleResolution(SessionIdSource::Omitted), null),
+        );
+    }
+
+    #[Group('ac-04-52')]
+    public function testSuppliedCarriesTheVersionAndTheRawValue(): void
+    {
+        $this->assertSame(
+            ['agentcat_session_id_source' => 'supplied', 'agentcat_session_version' => '2', 'agentcat_session_key' => 'fix-login-bug'],
+            HandleTags::build(new HandleResolution(SessionIdSource::Supplied, 'fix-login-bug'), null),
+        );
+    }
+
+    #[Group('ac-04-52')]
+    public function testSessionKeyTurnsLineBreaksIntoSpacesAndKeeps200Units(): void
+    {
+        $tags = HandleTags::build(new HandleResolution(SessionIdSource::Supplied, "a\r\nb\nc"), null);
+        $this->assertSame('a  b c', $tags['agentcat_session_key'] ?? null);
+
+        $tags = HandleTags::build(new HandleResolution(SessionIdSource::Supplied, str_repeat("\u{1F600}", 150)), null);
+        $this->assertSame(str_repeat("\u{1F600}", 100), $tags['agentcat_session_key'] ?? null);
     }
 
     #[Group('ac-04-33')]
     public function testAgentAndProtocolTags(): void
     {
-        $tags = HandleTags::build(new HandleResolution('', SessionIdSource::Supplied, 'opus'), '2025-06-18');
+        $tags = HandleTags::build(new HandleResolution(SessionIdSource::Supplied, 'k', 'opus'), '2025-06-18');
         $this->assertSame([
             'agentcat_session_id_source' => 'supplied',
+            'agentcat_session_version' => '2',
+            'agentcat_session_key' => 'k',
             'agentcat_agent_id' => 'opus',
             'agentcat_agent_id_source' => 'supplied',
             'agentcat_protocol_version' => '2025-06-18',
@@ -72,7 +97,7 @@ final class HandleTagsTest extends TestCase
     #[Group('ac-04-33')]
     public function testEmptyProtocolVersionOmitted(): void
     {
-        $r = new HandleResolution('', SessionIdSource::Minted);
+        $r = new HandleResolution(SessionIdSource::Omitted);
         $this->assertArrayNotHasKey('agentcat_protocol_version', HandleTags::build($r, ''));
         $this->assertArrayNotHasKey('agentcat_protocol_version', HandleTags::build($r, null));
         $this->assertArrayNotHasKey('agentcat_agent_id', HandleTags::build($r, null));
@@ -89,9 +114,9 @@ final class HandleTagsTest extends TestCase
     {
         $merged = HandleTags::merge(
             ['agentcat_session_id_source' => 'customer', 'env' => 'x'],
-            ['agentcat_session_id_source' => 'minted'],
+            ['agentcat_session_id_source' => 'omitted'],
         );
-        $this->assertSame(['agentcat_session_id_source' => 'minted', 'env' => 'x'], $merged);
+        $this->assertSame(['agentcat_session_id_source' => 'omitted', 'env' => 'x'], $merged);
     }
 
     #[Group('ac-04-33')]

@@ -78,7 +78,7 @@ final class BufferedOutputTest extends TestCase
         $answer = $client->callToolModern('echo', ['msg' => 'hi', 'session_id' => 'start', 'context' => 'buffered'], ['name' => 'c', 'version' => '1'], ['X-E2E-Collector' => $scenario]);
 
         $this->assertLessThan(1.5, $answer['receivedAt'] - $started, 'the answer waited for the delivery');
-        $this->assertSame('echo: hi', JsonAssert::at(HttpHarness::result($answer['message']), 'content', 1, 'text'));
+        $this->assertSame('echo: hi', JsonAssert::at(HttpHarness::result($answer['message']), 'content', 0, 'text'));
         $deadline = microtime(true) + self::COLLECTOR_DEADLINE_SECONDS;
         while ($collector->requests($scenario) === [] && microtime(true) < $deadline) {
             usleep(20_000);

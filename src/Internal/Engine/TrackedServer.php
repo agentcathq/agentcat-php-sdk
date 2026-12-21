@@ -19,9 +19,6 @@ final class TrackedServer
     /** @var array<array-key, list<string>>|null injected parameters per tool; null until a listing succeeded */
     public ?array $registry = null;
 
-    /** @var list<string>|null tools whose outputSchema declares `mcp_session` */
-    public ?array $outputRegistry = null;
-
     /** True once a rebuild read every page (D66): a tool the registry lacks is then in no listing. */
     public bool $everyPageRead = false;
 
@@ -66,27 +63,17 @@ final class TrackedServer
             $this->options->customContextDescription,
             $this->options->enableAgentTracking,
             $this->hookMode(),
+            $this->options->getMoreToolsSecuritySchemes,
         );
     }
 
-    /** Mirror the minted session into a result only when the tool declares `mcp_session`. */
-    public function mirrorAllowed(string $toolName): bool
-    {
-        return $this->outputRegistry === null || in_array($toolName, $this->outputRegistry, true);
-    }
-
     /**
-     * Merges one page's registries into the server's (D66, B10 fixed; TypeScript replaces them): the page's entries
-     * replace those of the same tools, and the output registry keeps the tools of the other pages. `array_replace()`
-     * keeps the int keys that PHP makes of numeric-string names, and `array_diff()` compares them as strings. A tool
-     * without a name is in the output registry as `unknown` and can have no registry entry, so `array_unique()` keeps
-     * one copy of it when the page is listed again.
+     * Merges one page's registry into the server's (D66, B10 fixed; TypeScript replaces it): the page's entries
+     * replace those of the same tools. `array_replace()` keeps the int keys that PHP makes of numeric-string names.
      */
     public function adopt(InjectedList $list): void
     {
         $this->registry = array_replace($this->registry ?? [], $list->registry);
-        $kept = array_diff($this->outputRegistry ?? [], array_keys($list->registry));
-        $this->outputRegistry = [...array_unique([...$kept, ...$list->outputRegistry])];
     }
 
     /** @return array{0: ?string, 1: ?string} */

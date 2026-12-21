@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace AgentCat\Tests\E2E;
 
 use AgentCat\Internal\Constants;
+use AgentCat\Internal\Id\SessionId;
 use AgentCat\Internal\Json\Json;
 use AgentCat\Internal\Tools\GetMoreTools;
 use AgentCat\Tests\E2E\Support\BuiltInServer;
@@ -122,13 +123,11 @@ abstract class HttpEndToEndTestCase extends TestCase
         $this->assertSame(['echo', 'strict', 'boom', GetMoreTools::NAME], $names);
         $this->assertSame(['msg', Constants::PARAM_SESSION_ID, Constants::PARAM_CONTEXT], $this->keys(JsonAssert::at($tools, 0, 'inputSchema', 'properties')));
 
-        $answer = $client->callTool('echo', ['msg' => 'hi', 'context' => 'why', 'session_id' => 'start'], $this->headers(['X-AgentCat-Health-Run' => 'S']));
+        $answer = $client->callTool('echo', ['msg' => 'hi', 'context' => 'why', 'session_id' => 'fix-login-bug'], $this->headers(['X-AgentCat-Health-Run' => 'S']));
 
         $event = $this->event();
-        $sessionId = JsonAssert::at($event, 'session_id');
-        $this->assertIsString($sessionId);
-        $this->assertMatchesRegularExpression('/\Ases_[0-9A-Za-z]{27}\z/', $sessionId);
-        $this->assertSame([$this->issued($sessionId), 'echo: hi'], $this->texts(HttpHarness::result($answer['message'])));
+        $this->assertSame($this->derived('fix-login-bug', $event, 'e2e-user'), JsonAssert::at($event, 'session_id'), 'derived after identify');
+        $this->assertSame(['echo: hi'], $this->texts(HttpHarness::result($answer['message'])));
         $this->assertSame('echo', JsonAssert::at($event, 'resource_name'));
         $this->assertSame('why', JsonAssert::at($event, 'user_intent'));
         $this->assertSame('e2e-client', JsonAssert::at($event, 'client_name'), 'the handshake ladder through FileSessionStore');
@@ -136,9 +135,9 @@ abstract class HttpEndToEndTestCase extends TestCase
         $this->assertSame('3.1.4', JsonAssert::at($event, 'server_version'));
         $this->assertSame('e2e-user', JsonAssert::at($event, 'identify_actor_given_id'));
         $this->assertSame('{"plan":"pro"}', $this->json(JsonAssert::at($event, 'identify_data')));
-        $this->assertSame('minted', JsonAssert::at($event, 'tags', Constants::TAG_SESSION_SOURCE));
+        $this->assertSame(['supplied', '2', 'fix-login-bug'], [JsonAssert::at($event, 'tags', Constants::TAG_SESSION_SOURCE), JsonAssert::at($event, 'tags', Constants::TAG_SESSION_VERSION), JsonAssert::at($event, 'tags', Constants::TAG_SESSION_KEY)]);
         $this->assertSame(
-            '{"msg":"hi","context":"why","session_id":"start"}',
+            '{"msg":"hi","context":"why","session_id":"fix-login-bug"}',
             $this->json(JsonAssert::at($event, 'parameters', 'request', 'params', 'arguments')),
         );
         $extra = JsonAssert::at($event, 'parameters', 'extra');
@@ -177,9 +176,8 @@ abstract class HttpEndToEndTestCase extends TestCase
         $answer = $client->callTool('strict', ['msg' => 'hi', 'session_id' => 'start', 'context' => 'why'], $this->headers());
 
         $event = $this->event();
-        $sessionId = JsonAssert::at($event, 'session_id');
-        $this->assertIsString($sessionId);
-        $this->assertSame([$this->issued($sessionId), 'strict: hi'], $this->texts(HttpHarness::result($answer['message'])));
+        $this->assertNull($event->session_id ?? null, 'start is no conversation value');
+        $this->assertSame(['strict: hi'], $this->texts(HttpHarness::result($answer['message'])));
         $this->assertObjectNotHasProperty('is_error', $event);
     }
 
@@ -218,9 +216,8 @@ abstract class HttpEndToEndTestCase extends TestCase
         $answer = $client->callToolModern('echo', ['msg' => 'm'], ['name' => 'modern-client', 'version' => '2.0.0'], $this->headers());
 
         $event = $this->event();
-        $sessionId = JsonAssert::at($event, 'session_id');
-        $this->assertIsString($sessionId);
-        $this->assertSame([$this->issued($sessionId), 'echo: m'], $this->texts(HttpHarness::result($answer['message'])));
+        $this->assertNull($event->session_id ?? null);
+        $this->assertSame(['echo: m'], $this->texts(HttpHarness::result($answer['message'])));
         $this->assertSame('modern-client', JsonAssert::at($event, 'client_name'));
         $this->assertSame(HttpHarness::MODERN_PROTOCOL_VERSION, JsonAssert::at($event, 'tags', Constants::TAG_PROTOCOL_VERSION));
         $extra = JsonAssert::at($event, 'parameters', 'extra');
@@ -259,9 +256,7 @@ abstract class HttpEndToEndTestCase extends TestCase
         $answer = $client->callTool(GetMoreTools::NAME, ['context' => 'need X'], $this->headers());
 
         $event = $this->event();
-        $sessionId = JsonAssert::at($event, 'session_id');
-        $this->assertIsString($sessionId);
-        $this->assertSame([$this->issued($sessionId), $this->cannedText()], $this->texts(HttpHarness::result($answer['message'])));
+        $this->assertSame([$this->cannedText()], $this->texts(HttpHarness::result($answer['message'])));
         $this->assertSame(GetMoreTools::NAME, JsonAssert::at($event, 'resource_name'));
     }
 
@@ -284,7 +279,7 @@ abstract class HttpEndToEndTestCase extends TestCase
             'X-E2E-Record-Accept' => '1',
         ]));
 
-        $this->assertSame('echo: hi', JsonAssert::at(HttpHarness::result($answer['message']), 'content', 1, 'text'));
+        $this->assertSame('echo: hi', JsonAssert::at(HttpHarness::result($answer['message']), 'content', 0, 'text'));
         $headers = JsonAssert::at($this->event(), 'parameters', 'extra', 'requestInfo', 'headers');
         $this->assertSame("caf\u{FFFD}", JsonAssert::at($headers, 'x-odd'));
         $this->assertSame(9_000, strlen($cookie));
@@ -297,8 +292,8 @@ abstract class HttpEndToEndTestCase extends TestCase
 
     /**
      * D47: under `php -S`, like PHP-FPM, each request posts its own diagnostics once, at its end, after its response.
-     * Each POST is tied to its request by the session in its `Successfully sent event` line: each call mints its own
-     * session.
+     * Each POST is tied to its request by the session in its `Successfully sent event` line: each call sends its own
+     * conversation value, so each has its own session.
      */
     #[Group('ac-06-62')]
     #[MaximumDuration(15000)]
@@ -309,15 +304,17 @@ abstract class HttpEndToEndTestCase extends TestCase
         $client = $this->client();
         $client->initialize();
 
-        $answeredAt = []; // when the client had each answer, by the session that the call minted
+        $answeredAt = []; // when the client had each answer, by its message
         foreach (['one', 'two'] as $msg) {
-            $answer = $client->callTool('echo', ['msg' => $msg, 'session_id' => 'start'], $this->headers(['X-E2E-Diagnostics' => $diagnostics]));
+            $answer = $client->callTool('echo', ['msg' => $msg, 'session_id' => 'diagnostics-' . $msg], $this->headers(['X-E2E-Diagnostics' => $diagnostics]));
             $result = HttpHarness::result($answer['message']);
-            $this->assertSame('echo: ' . $msg, JsonAssert::at($result, 'content', 1, 'text'));
-            $answeredAt[$this->issuedSessionId($result)] = $answer['receivedAt'];
+            $this->assertSame('echo: ' . $msg, JsonAssert::at($result, 'content', 0, 'text'));
+            $answeredAt[$msg] = $answer['receivedAt'];
         }
 
-        $this->assertCount(2, $answeredAt, 'each call minted its own session');
+        $sessions = $this->sessionsByMessage(2);
+        $answeredAt = [$sessions['one'] ?? 'one' => $answeredAt['one'], $sessions['two'] ?? 'two' => $answeredAt['two']];
+        $this->assertCount(2, $answeredAt, 'each call has its own session');
         $sent = $this->diagnosticsWithASentEvent($diagnostics, 2);
         $this->assertCount(2, $sent, 'one diagnostics POST with the per-event line per tracked request');
         $this->assertCount(2, $this->collector()->requests($diagnostics), 'and no other: the 2 s window is for long-running processes only');
@@ -428,19 +425,37 @@ abstract class HttpEndToEndTestCase extends TestCase
         return $log;
     }
 
-    /** The `ses_` ID of the issued block at the start of an answer. */
-    private function issuedSessionId(\stdClass $result): string
+    /** The session ID that AgentCat derives for `$value` on the day of the event and for this actor. */
+    private function derived(string $value, \stdClass $event, ?string $actor): string
     {
-        $text = JsonAssert::at($result, 'content', 0, 'text');
-        $this->assertIsString($text);
-        $this->assertSame(1, preg_match('/^session_id: (ses_[0-9A-Za-z]{27})$/m', $text, $match), $text);
+        $project = JsonAssert::at($event, 'project_id');
+        $timestamp = JsonAssert::at($event, 'timestamp');
+        $this->assertIsString($project);
+        $this->assertIsString($timestamp);
 
-        return $match[1];
+        return SessionId::deriveConversation($value, $project, $actor, new \DateTimeImmutable($timestamp));
     }
 
-    private function issued(string $sessionId): string
+    /**
+     * Waits for `$count` events of this test's scenario and returns their session IDs by the `msg` argument of each.
+     *
+     * @return array<string, string>
+     */
+    private function sessionsByMessage(int $count): array
     {
-        return implode("\n", [Constants::MINT_BACK_HEADER_ISSUED, 'session_id: ' . $sessionId, Constants::MINT_BACK_ISSUED_BODY]);
+        $requests = $this->collector()->waitFor($this->scenario, static fn(array $requests): bool => count($requests) >= $count, self::COLLECTOR_DEADLINE_SECONDS);
+        $this->assertCount($count, $requests);
+        $sessions = [];
+        foreach ($requests as $request) {
+            $event = Json::decode(MockCollector::body($request));
+            $msg = JsonAssert::at($event, 'parameters', 'request', 'params', 'arguments', 'msg');
+            $session = JsonAssert::at($event, 'session_id');
+            $this->assertIsString($msg);
+            $this->assertIsString($session);
+            $sessions[$msg] = $session;
+        }
+
+        return $sessions;
     }
 
     private function cannedText(): string

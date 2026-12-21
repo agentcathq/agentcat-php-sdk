@@ -23,9 +23,12 @@ use AgentCat\ToolCall;
 final class PendingHooks
 {
     /**
+     * @param string|null $sessionKey the conversation value the agent sent as `session_id`: the session ID is derived
+     *                                from it after `identify` settles, because the actor is part of the hash
+     *
      * @return list<\Closure(Event): void>
      */
-    public static function build(TrackedServer $server, ToolCall $call): array
+    public static function build(TrackedServer $server, ToolCall $call, ?string $sessionKey = null): array
     {
         $options = $server->options;
         $projectId = $server->projectId !== '' ? $server->projectId : null;
@@ -55,6 +58,13 @@ final class PendingHooks
                 $event->identifyActorGivenId = $identity->userId;
                 $event->identifyActorName = $identity->userName;
                 $event->identifyActorData = $identity->userData === [] ? new \stdClass() : $identity->userData; // TS `userData || {}`
+            });
+        }
+        if ($sessionKey !== null) {
+            // After identify: the hash takes the project, the actor that identify resolved and the UTC date of the call.
+            $pending[] = self::guarded('session', static function (Event $event) use ($sessionKey, $projectId): void {
+                $actorId = $event->identifyActorGivenId;
+                $event->sessionId = SessionId::deriveConversation($sessionKey, $projectId, $actorId === '' ? null : $actorId, $event->timestamp);
             });
         }
         if ($options->eventTags instanceof \Closure) {
