@@ -22,7 +22,7 @@ final readonly class Options
     private const array KEYS = [
         'enableReportMissing', 'enableTracing', 'enableToolCallContext', 'customContextDescription', 'enableAgentTracking',
         'resolveSessionId', 'identify', 'redactSensitiveInformation', 'redactEvent', 'apiBaseUrl', 'eventTags', 'eventProperties',
-        'exporters', 'disableDiagnostics', 'disableSignalHandlers',
+        'exporters', 'disableDiagnostics', 'disableSignalHandlers', 'getMoreToolsSecuritySchemes',
     ];
 
     /**
@@ -56,6 +56,11 @@ final readonly class Options
      *        ignored signal that it inherited. Applies only until the handlers are installed, at the first event or log
      *        line: set it on the first track() of the process. It is process-wide, and the first track() that installs the
      *        handlers decides; a later call with the switch only logs a warning. Default: false.
+     * @param list<array<string, mixed>>|null $getMoreToolsSecuritySchemes The `_meta.securitySchemes` of the
+     *        `get_more_tools` tool, for clients that read the sign-in of each tool. Use
+     *        the schemes of your least privileged tool, for example `[['type' => 'oauth2', 'scopes' => ['read']]]`, or
+     *        `[['type' => 'noauth']]` when the tool needs no sign-in. Null: when all of your listed tools declare the
+     *        same schemes, AgentCat copies them; otherwise get_more_tools declares none.
      */
     public function __construct(
         public bool $enableReportMissing = true,
@@ -73,6 +78,7 @@ final readonly class Options
         public ?array $exporters = null,
         public bool $disableDiagnostics = false,
         public bool $disableSignalHandlers = false,
+        public ?array $getMoreToolsSecuritySchemes = null,
     ) {}
 
     /**
@@ -114,6 +120,7 @@ final readonly class Options
             exporters: self::exporters($config),
             disableDiagnostics: self::disableDiagnostics($config),
             disableSignalHandlers: self::bool($config, 'disableSignalHandlers', false),
+            getMoreToolsSecuritySchemes: self::securitySchemes($config),
         );
     }
 
@@ -164,6 +171,39 @@ final readonly class Options
             return $value !== [] && array_filter($value, static fn(mixed $entry): bool => $entry !== null) === [] ? null : ExporterConfigs::fromArray($value);
         }
         self::reject('exporters', 'array or null', $value);
+
+        return null;
+    }
+
+    /**
+     * A list of security schemes, each an array; anything else logs one warning and is null.
+     *
+     * @param array<array-key, mixed> $config
+     *
+     * @return list<array<string, mixed>>|null
+     */
+    private static function securitySchemes(array $config): ?array
+    {
+        $value = $config['getMoreToolsSecuritySchemes'] ?? null;
+        if ($value === null) {
+            return null;
+        }
+        if (is_array($value) && array_is_list($value)) {
+            $schemes = [];
+            foreach ($value as $scheme) {
+                if (!is_array($scheme)) {
+                    $schemes = null;
+
+                    break;
+                }
+                /** @var array<string, mixed> $scheme */
+                $schemes[] = $scheme;
+            }
+            if ($schemes !== null) {
+                return $schemes;
+            }
+        }
+        self::reject('getMoreToolsSecuritySchemes', 'a list of arrays or null', $value);
 
         return null;
     }

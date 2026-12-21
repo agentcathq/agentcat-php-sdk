@@ -64,6 +64,7 @@ final class AgentCatBundle extends AbstractBundle
         }
         $children->scalarNode('custom_context_description')->defaultNull()->info('Replaces the default description of the context parameter. Unset: the default description.')->end();
         $children->scalarNode('enable_agent_tracking')->defaultFalse()->info('Adds an agent_id parameter to your tools, to tell agents apart. Default: false. ' . self::BOOL_WORDS)->end();
+        $children->variableNode('get_more_tools_security_schemes')->defaultNull()->info('The sign-in that get_more_tools declares (_meta.securitySchemes), for clients that read it per tool: a list such as [{type: oauth2, scopes: [read]}] or [{type: noauth}]. Use the schemes of your least privileged tool. Unset: when all of your tools declare the same schemes, AgentCat copies them.')->end();
         foreach (self::HOOKS as $hook) {
             $children->scalarNode($hook)->defaultNull()->info('The service ID of an invokable service, written here, not in an environment variable. The service is resolved when the hook runs.')->end();
         }

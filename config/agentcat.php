@@ -34,6 +34,11 @@ return [
     'custom_context_description' => null,
     'enable_agent_tracking' => false,
 
+    // The sign-in that get_more_tools declares (_meta.securitySchemes), for clients that read it per tool:
+    // a list such as [['type' => 'oauth2', 'scopes' => ['read']]] or [['type' => 'noauth']]. Use the schemes of your least
+    // privileged tool. Unset: when all of your tools declare the same schemes, AgentCat copies them.
+    'get_more_tools_security_schemes' => null,
+
     // Hooks: the class name of an invokable class, resolved from the container when the hook runs.
     // Closures cannot go here: php artisan config:cache cannot store them.
     'identify' => null,

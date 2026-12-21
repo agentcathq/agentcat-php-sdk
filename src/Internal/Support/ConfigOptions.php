@@ -38,6 +38,7 @@ final class ConfigOptions
         'exporters' => 'exporters',
         'disable_diagnostics' => 'disableDiagnostics',
         'disable_signal_handlers' => 'disableSignalHandlers',
+        'get_more_tools_security_schemes' => 'getMoreToolsSecuritySchemes',
     ];
 
     private const array HOOKS = ['resolveSessionId', 'identify', 'redactSensitiveInformation', 'redactEvent', 'eventTags', 'eventProperties'];
@@ -134,7 +135,7 @@ final class ConfigOptions
             return is_callable($value) ? $value : self::reject($key, 'callable or null', $value);
         }
 
-        return is_array($value) ? $value : self::reject($key, 'array or null', $value); // exporters
+        return is_array($value) ? $value : self::reject($key, 'array or null', $value); // exporters, security schemes
     }
 
     private static function reject(string $key, string $expected, mixed $value): null

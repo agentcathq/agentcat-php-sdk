@@ -40,6 +40,7 @@ final class AgentCatBundleTest extends TestCase
             'enable_tool_call_context' => true,
             'custom_context_description' => null,
             'enable_agent_tracking' => false,
+            'get_more_tools_security_schemes' => null,
             'identify' => null,
             'resolve_session_id' => null,
             'event_tags' => null,

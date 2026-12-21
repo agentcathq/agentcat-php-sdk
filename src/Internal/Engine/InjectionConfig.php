@@ -11,6 +11,11 @@ namespace AgentCat\Internal\Engine;
  */
 final readonly class InjectionConfig
 {
+    /**
+     * @param list<array<array-key, mixed>>|null $getMoreToolsSecuritySchemes the `_meta.securitySchemes` of
+     *                                                                         get_more_tools; null copies the schemes
+     *                                                                         that every listed tool shares
+     */
     public function __construct(
         public bool $enableReportMissing = true,
         public bool $enableTracing = true,
@@ -18,6 +23,7 @@ final readonly class InjectionConfig
         public ?string $customContextDescription = null,
         public bool $enableAgentTracking = false,
         public bool $hookMode = false,
+        public ?array $getMoreToolsSecuritySchemes = null,
     ) {}
 
     /** Prompted mode: tracing on and no session hook. */
