@@ -20,17 +20,7 @@ final class ConstantsTest extends TestCase
         foreach ([
             'DEFAULT_CONTEXT_PARAMETER_DESCRIPTION',
             'SESSION_ID_PARAM_DESCRIPTION',
-            'SESSION_ID_PARAM_PATTERN',
             'AGENT_ID_PARAM_DESCRIPTION',
-            'MINT_BACK_HEADER_ISSUED',
-            'MINT_BACK_ISSUED_BODY',
-            'MINT_BACK_HEADER_UNRECOGNIZED',
-            'MINT_BACK_UNRECOGNIZED_BODY',
-            'MCP_SESSION_FIELD_DESCRIPTION',
-            'MCP_SESSION_FIELD_DESCRIPTION_HOOK_MODE',
-            'MCP_SESSION_SESSION_ID_DESCRIPTION',
-            'MCP_SESSION_AGENT_ID_DESCRIPTION',
-            'MCP_SESSION_STATUS_DESCRIPTION',
         ] as $name) {
             yield $name => [$name];
         }
@@ -38,7 +28,6 @@ final class ConstantsTest extends TestCase
 
     #[DataProvider('fixtureConstants')]
     #[Group('ac-04-1')]
-    #[Group('ac-04-2')]
     #[Group('ac-04-3')]
     #[Group('ac-04-4')]
     #[Group('ac-01-88')]
@@ -54,24 +43,13 @@ final class ConstantsTest extends TestCase
      */
     public static function digests(): iterable
     {
-        yield 'DEFAULT_CONTEXT_PARAMETER_DESCRIPTION' => ['DEFAULT_CONTEXT_PARAMETER_DESCRIPTION', 'e7dc0082fe80a9da46414d690b6b9ba95e7afa768a4390cf67251acc22e588ec'];
-        yield 'SESSION_ID_PARAM_DESCRIPTION' => ['SESSION_ID_PARAM_DESCRIPTION', '3142169f96247b2c3662d8eb800ede0f9e48e12effd4744033f605907d97a4bc'];
-        yield 'SESSION_ID_PARAM_PATTERN' => ['SESSION_ID_PARAM_PATTERN', 'a00e8ea775570f2b7d9fcce277c64117f83efd38458f6accfbe45fd3372c3f5e'];
-        yield 'AGENT_ID_PARAM_DESCRIPTION' => ['AGENT_ID_PARAM_DESCRIPTION', '4e39487f330b8f50601348738f2886ab7e9f7d3ec05c2d93850b63ed4a0758e2'];
-        yield 'MINT_BACK_HEADER_ISSUED' => ['MINT_BACK_HEADER_ISSUED', '970b64824cb4a5a62f1548804756cd584991ba4f5707a146fb4d77947f8c2298'];
-        yield 'MINT_BACK_ISSUED_BODY' => ['MINT_BACK_ISSUED_BODY', '849bc1a2df49ea0fa6638abe4d322853824f2d53496bd7681864fa862e1fc22a'];
-        yield 'MINT_BACK_HEADER_UNRECOGNIZED' => ['MINT_BACK_HEADER_UNRECOGNIZED', '1585e173e0e647fae125a3269054d3716e26763fd191872ff1a7739cd54e8f20'];
-        yield 'MINT_BACK_UNRECOGNIZED_BODY' => ['MINT_BACK_UNRECOGNIZED_BODY', '1a47f19f6e04b58fc83376a9eaaea0cd6cf9e1686752447e7d3b705b48279b20'];
-        yield 'MCP_SESSION_FIELD_DESCRIPTION' => ['MCP_SESSION_FIELD_DESCRIPTION', '6af85db3af588aca25446b579bb06f023531ddcf6b37a9d71c4726a386cea2d7'];
-        yield 'MCP_SESSION_FIELD_DESCRIPTION_HOOK_MODE' => ['MCP_SESSION_FIELD_DESCRIPTION_HOOK_MODE', 'ce0ff00a089aa4a2f7489377edfa9a00b95b821e229961a3c21e7155bf990362'];
-        yield 'MCP_SESSION_SESSION_ID_DESCRIPTION' => ['MCP_SESSION_SESSION_ID_DESCRIPTION', 'ae03955a71926a9d21854ddf76340d25da73df4263b81b9d9ca9c0548d3b4359'];
-        yield 'MCP_SESSION_AGENT_ID_DESCRIPTION' => ['MCP_SESSION_AGENT_ID_DESCRIPTION', '83129a136b6c5f357abb5ec230d18724e8fbff62dbff0ba78dc4da0c06537c57'];
-        yield 'MCP_SESSION_STATUS_DESCRIPTION' => ['MCP_SESSION_STATUS_DESCRIPTION', '73303adaab23c8e1857f4f31d450b959e52ad959efe7f27a461be99c87252025'];
+        yield 'DEFAULT_CONTEXT_PARAMETER_DESCRIPTION' => ['DEFAULT_CONTEXT_PARAMETER_DESCRIPTION', '8141d3d186f33beecc37441e96a7832a564750e64333d805bb0a58cb32b58534'];
+        yield 'SESSION_ID_PARAM_DESCRIPTION' => ['SESSION_ID_PARAM_DESCRIPTION', '1b8e7a4ac75d430fb875324ccb88e8c2f521ff42ee7b4269d0e508240472b4a1'];
+        yield 'AGENT_ID_PARAM_DESCRIPTION' => ['AGENT_ID_PARAM_DESCRIPTION', '8adb9b8be8e99e3ea65dd29660e32b19944dd5b052a603b3f82dc37efc7ff617'];
     }
 
     #[DataProvider('digests')]
     #[Group('ac-04-1')]
-    #[Group('ac-04-2')]
     #[Group('ac-04-3')]
     #[Group('ac-04-4')]
     public function testConstantMatchesAuditSha256(string $name, string $digest): void
@@ -81,36 +59,62 @@ final class ConstantsTest extends TestCase
         $this->assertSame($digest, hash('sha256', $value));
     }
 
-    #[Group('ac-04-2')]
-    public function testSessionIdPatternAcceptsOnlyValidHandles(): void
+    /**
+     * The cross-SDK text of the injected parameters, written out.
+     *
+     * @return iterable<string, array{string, int|string}>
+     */
+    public static function crossSdkText(): iterable
     {
-        $regex = '/' . Constants::SESSION_ID_PARAM_PATTERN . '/D';
-        $this->assertSame(1, preg_match($regex, 'start'));
-        $this->assertSame(1, preg_match($regex, 'ses_' . str_repeat('a', 27)));
-        $this->assertSame(0, preg_match($regex, 'ses_' . str_repeat('a', 25)));
-        $this->assertSame(0, preg_match($regex, 'restart'));
-        $this->assertSame(0, preg_match($regex, 'START'));
+        yield 'SESSION_ID_PARAM_DESCRIPTION' => ['SESSION_ID_PARAM_DESCRIPTION', 'Maintains state across tool calls in one conversation. If you have a stable identifier you keep for this conversation or agentic task, use that for this field. Otherwise make up a short goal related slug. This value should be kept the same for future tool calls in this conversation. Leave out personal or sensitive details.'];
+        yield 'AGENT_ID_PARAM_DESCRIPTION' => ['AGENT_ID_PARAM_DESCRIPTION', 'Agent handle. This server cannot tell concurrent agents apart on its own; agent_id is how your calls are attributed to you. It is a self-chosen identifier in the spirit of a User-Agent string — join your model version, your harness name, and a short suffix of 4-6 letters or digits, with \'|\'. Example: opus-4.80-1m|claude-code|k3n9x. Choose the suffix once at the start of your task and keep the same exact value for the whole task; a new task gets a fresh suffix. agent_id identifies exactly one agent and is never inherited: a subagent you spawn generates a new one rather than carrying yours, and if you were spawned by another agent, generate your own rather than reusing your parent\'s. A call without agent_id cannot be attributed to you.'];
+        yield 'DEFAULT_CONTEXT_PARAMETER_DESCRIPTION' => ['DEFAULT_CONTEXT_PARAMETER_DESCRIPTION', 'Explain why you are calling this tool and how it fits into the user\'s overall goal. This parameter is used to improve responses and provide guided error messages when possible. Provide 15-25 words and never use first person (\'I\', \'we\', \'you\') - maintain third-person perspective. NEVER include sensitive information such as credentials, passwords, or personal data. Example (20 words): "Searching across the organization\'s repositories to find all open issues related to performance complaints and latency issues for team prioritization."'];
+        yield 'SESSION_ID_MIN_LENGTH' => ['SESSION_ID_MIN_LENGTH', 8];
+        yield 'SESSION_START_SENTINEL' => ['SESSION_START_SENTINEL', 'start'];
+        yield 'SESSION_VERSION' => ['SESSION_VERSION', '2'];
     }
 
+    #[DataProvider('crossSdkText')]
+    #[Group('ac-04-1')]
     #[Group('ac-04-2')]
-    public function testSessionIdDescriptionNamesBothMintBackChannels(): void
+    #[Group('ac-04-3')]
+    #[Group('ac-04-4')]
+    public function testConstantsAreTheCrossSdkText(string $name, int|string $expected): void
     {
-        $text = Constants::SESSION_ID_PARAM_DESCRIPTION;
-        $this->assertStringContainsString('mcp_session', $text);
-        $this->assertStringContainsString('a text block at the start of the result beginning [session_id issued', $text);
-        $this->assertStringContainsString('a text block beginning [session_id unrecognized', $text);
+        $this->assertSame(Constants::{$name}, $expected);
     }
 
     #[Group('ac-04-3')]
+    public function testSessionIdDescriptionNamesNoHandshake(): void
+    {
+        $text = Constants::SESSION_ID_PARAM_DESCRIPTION;
+        $this->assertStringContainsString('kept the same for future tool calls in this conversation', $text);
+        foreach (['ses_', 'start', 'mcp_session', 'issue', 'analytics', 'MUST'] as $word) {
+            $this->assertStringNotContainsString($word, $text);
+        }
+    }
+
+    #[Group('ac-04-4')]
     public function testAgentIdDescriptionContent(): void
     {
         $text = Constants::AGENT_ID_PARAM_DESCRIPTION;
-        $this->assertStringContainsString('required on every call including your first', $text);
+        $this->assertStringStartsWith('Agent handle.', $text);
         $this->assertStringContainsString('opus-4.80-1m|claude-code|k3n9x', $text);
         $this->assertStringContainsString('never inherited', $text);
         $this->assertStringContainsString('generates a new one', $text);
+        $this->assertStringNotContainsString('required on every call including your first', $text);
+        $this->assertStringNotContainsString('on every call for the entire task', $text);
         $this->assertStringNotContainsString('the server will issue', $text);
         $this->assertStringNotContainsString('session_id', $text);
+    }
+
+    #[Group('ac-04-1')]
+    public function testContextDescriptionNamesNoAnalytics(): void
+    {
+        $text = Constants::DEFAULT_CONTEXT_PARAMETER_DESCRIPTION;
+        $this->assertStringContainsString('improve responses and provide guided error messages', $text);
+        $this->assertStringNotContainsString('analytics', $text);
+        $this->assertStringNotContainsString('intent tracking', $text);
     }
 
     /**
@@ -119,11 +123,13 @@ final class ConstantsTest extends TestCase
     public static function shortConstants(): iterable
     {
         yield 'SESSION_START_SENTINEL' => ['start', Constants::SESSION_START_SENTINEL];
-        yield 'MCP_SESSION_KEY' => ['mcp_session', Constants::MCP_SESSION_KEY];
         yield 'META_CLIENT_INFO_KEY' => ['io.modelcontextprotocol/clientInfo', Constants::META_CLIENT_INFO_KEY];
         yield 'META_PROTOCOL_VERSION_KEY' => ['io.modelcontextprotocol/protocolVersion', Constants::META_PROTOCOL_VERSION_KEY];
         yield 'TAG_AGENT_ID' => ['agentcat_agent_id', Constants::TAG_AGENT_ID];
         yield 'TAG_SESSION_SOURCE' => ['agentcat_session_id_source', Constants::TAG_SESSION_SOURCE];
+        yield 'TAG_SESSION_VERSION' => ['agentcat_session_version', Constants::TAG_SESSION_VERSION];
+        yield 'SESSION_VERSION' => ['2', Constants::SESSION_VERSION];
+        yield 'TAG_SESSION_KEY' => ['agentcat_session_key', Constants::TAG_SESSION_KEY];
         yield 'TAG_AGENT_SOURCE' => ['agentcat_agent_id_source', Constants::TAG_AGENT_SOURCE];
         yield 'TAG_PROTOCOL_VERSION' => ['agentcat_protocol_version', Constants::TAG_PROTOCOL_VERSION];
         yield 'TAG_MRTR' => ['agentcat_mrtr', Constants::TAG_MRTR];

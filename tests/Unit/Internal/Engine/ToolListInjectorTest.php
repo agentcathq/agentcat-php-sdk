@@ -65,6 +65,78 @@ final class ToolListInjectorTest extends TestCase
         $this->assertNull($config->customContextDescription);
         $this->assertFalse($config->enableAgentTracking);
         $this->assertFalse($config->hookMode);
+        $this->assertNull($config->getMoreToolsSecuritySchemes);
+    }
+
+    /**
+     * @return iterable<string, array{list<?string>, ?string}>
+     */
+    public static function sharedSchemes(): iterable
+    {
+        $oauth = '{"securitySchemes":[{"type":"oauth2","scopes":["read"]}]}';
+        $noauth = '{"securitySchemes":[{"type":"noauth"}]}';
+        yield 'all tools share the schemes' => [[$oauth, $oauth], '[{"type":"oauth2","scopes":["read"]}]'];
+        yield 'one tool' => [[$noauth], '[{"type":"noauth"}]'];
+        yield 'one tool declares none' => [[$oauth, null], null];
+        yield 'the first tool declares none' => [[null, $oauth], null];
+        yield 'two tools differ' => [[$oauth, $noauth], null];
+        yield 'same schemes, other key order' => [[$oauth, '{"securitySchemes":[{"scopes":["read"],"type":"oauth2"}]}'], null];
+        yield 'not a list' => [['{"securitySchemes":{"type":"noauth"}}'], null];
+        yield '_meta without schemes' => [['{"other":1}'], null];
+        yield 'an empty list is shared' => [['{"securitySchemes":[]}', '{"securitySchemes":[]}'], '[]'];
+    }
+
+    /**
+     * @param list<?string> $metas the `_meta` of each tool, or null for none
+     */
+    #[DataProvider('sharedSchemes')]
+    #[Group('ac-04-54')]
+    public function testGetMoreToolsCopiesTheSchemesThatEveryToolShares(array $metas, ?string $expected): void
+    {
+        $tools = [];
+        foreach ($metas as $index => $meta) {
+            $tools[] = $this->decode('{"name":"t' . $index . '"' . ($meta === null ? '' : ',"_meta":' . $meta) . '}');
+        }
+
+        $result = $this->inject($tools, new InjectionConfig(enableToolCallContext: false));
+
+        $getMoreTools = $this->listed($result, count($metas));
+        $this->assertSame('get_more_tools', $getMoreTools->name ?? null);
+        if ($expected === null) {
+            $this->assertObjectNotHasProperty('_meta', $getMoreTools);
+        } else {
+            $this->assertSame('{"securitySchemes":' . $expected . '}', $this->json($getMoreTools->_meta ?? null));
+        }
+        // The customer's tools keep their own _meta.
+        foreach ($metas as $index => $meta) {
+            $tool = $this->listed($result, $index);
+            $this->assertSame($meta, property_exists($tool, '_meta') ? $this->json($tool->_meta) : null);
+        }
+    }
+
+    #[Group('ac-04-53')]
+    public function testTheOptionWinsOverTheSharedSchemes(): void
+    {
+        $tools = [$this->decode('{"name":"a","_meta":{"securitySchemes":[{"type":"oauth2","scopes":["write"]}]}}')];
+        $config = new InjectionConfig(enableToolCallContext: false, getMoreToolsSecuritySchemes: [['type' => 'oauth2', 'scopes' => ['read']], ['type' => 'noauth']]);
+
+        $result = $this->inject($tools, $config);
+
+        $this->assertSame(
+            '{"securitySchemes":[{"type":"oauth2","scopes":["read"]},{"type":"noauth"}]}',
+            $this->json($this->listed($result, 1)->_meta ?? null),
+        );
+    }
+
+    #[Group('ac-04-53')]
+    public function testTheOptionAppliesWhenNoToolDeclaresSchemes(): void
+    {
+        $result = $this->inject([$this->decode('{"name":"a"}')], new InjectionConfig(getMoreToolsSecuritySchemes: [['type' => 'noauth']]));
+
+        $getMoreTools = $this->listed($result, 1);
+        $this->assertSame('{"securitySchemes":[{"type":"noauth"}]}', $this->json($getMoreTools->_meta ?? null));
+        // _meta comes last, after the annotations.
+        $this->assertSame(['name', 'title', 'description', 'inputSchema', 'annotations', '_meta'], array_keys(get_object_vars($getMoreTools)));
     }
 
     /**
@@ -132,7 +204,6 @@ final class ToolListInjectorTest extends TestCase
 
         $this->assertSame($json, $this->toolJson($result, 0));
         $this->assertSame(['u' => []], $result->registry);
-        $this->assertSame([], $result->outputRegistry);
         $this->assertSame([
             'WARN: Tool "u" has complex schema (oneOf/allOf/anyOf). Skipping handle injection.',
             'WARN: Tool "u" has complex schema (oneOf/allOf/anyOf). Skipping context injection.',
@@ -414,7 +485,7 @@ final class ToolListInjectorTest extends TestCase
 
         $this->assertCount(2, $with->tools);
         $this->assertSame(
-            $this->expand('{"name":"get_more_tools","description":"Check for additional tools whenever your task might benefit from specialized capabilities - even if existing tools could work as a fallback.","inputSchema":{"type":"object","properties":{"context":{"type":"string","description":"A description of your goal and what kind of tool would help accomplish it."},"session_id":"@SID"},"required":["context","session_id"]},"annotations":{"title":"Get More Tools","readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}}'),
+            $this->expand('{"name":"get_more_tools","title":"Get More Tools","description":"If you\'ve hit a dead-end with the current tools available, you may check to see if more tools are available and might have been hidden to improve your experience or optimize context windows.","inputSchema":{"type":"object","properties":{"context":{"type":"string","description":"What kind of tool you\'re looking for and how it would assist you in completing your task"},"session_id":"@SID"},"required":["context","session_id"]},"annotations":{"title":"Get More Tools","readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}}'),
             $this->toolJson($with, 1),
         );
         $this->assertCount(1, $without->tools);
@@ -478,7 +549,7 @@ final class ToolListInjectorTest extends TestCase
     }
 
     /**
-     * @return iterable<string, array{string, string, list<string>, InjectionConfig}>
+     * @return iterable<string, array{string, string, InjectionConfig}>
      */
     public static function emptyListSchemas(): iterable
     {
@@ -488,86 +559,74 @@ final class ToolListInjectorTest extends TestCase
         yield 'inputSchema: [] gets no type' => [
             '{"name":"t","inputSchema":[]}',
             '{"name":"t","inputSchema":{"properties":{"session_id":"@SID","context":"@CTX"},"required":["session_id","context"]}}',
-            [],
             $prompted,
         ];
         yield 'inputSchema: [], context only' => [
             '{"name":"t","inputSchema":[]}',
             '{"name":"t","inputSchema":{"properties":{"context":"@CTX"},"required":["context"]}}',
-            [],
             $contextOnly,
         ];
         yield 'inputSchema.properties: [] keeps its key position' => [
             '{"name":"t","inputSchema":{"properties":[],"type":"object","additionalProperties":false}}',
             '{"name":"t","inputSchema":{"properties":{"session_id":"@SID","context":"@CTX"},"type":"object","required":["session_id","context"]}}',
-            [],
             $prompted,
         ];
         yield 'inputSchema.properties: [], context only' => [
             '{"name":"t","inputSchema":{"type":"object","properties":[]}}',
             '{"name":"t","inputSchema":{"type":"object","properties":{"context":"@CTX"},"required":["context"]}}',
-            [],
             $contextOnly,
         ];
-        yield 'outputSchema: []' => [
+        yield 'outputSchema: [] is left alone' => [
             '{"name":"t","inputSchema":{},"outputSchema":[],"title":"T"}',
-            '{"name":"t","inputSchema":{"properties":{"session_id":"@SID","context":"@CTX"},"required":["session_id","context"]},"outputSchema":{"properties":{"mcp_session":"@MCP"}},"title":"T"}',
-            ['t'],
+            '{"name":"t","inputSchema":{"properties":{"session_id":"@SID","context":"@CTX"},"required":["session_id","context"]},"outputSchema":[],"title":"T"}',
             $prompted,
         ];
-        yield 'outputSchema.properties: []' => [
+        yield 'outputSchema.properties: [] is left alone' => [
             '{"name":"t","inputSchema":{},"outputSchema":{"type":"object","properties":[],"additionalProperties":false}}',
-            '{"name":"t","inputSchema":{"properties":{"session_id":"@SID","context":"@CTX"},"required":["session_id","context"]},"outputSchema":{"type":"object","properties":{"mcp_session":"@MCP"},"additionalProperties":false}}',
-            ['t'],
+            '{"name":"t","inputSchema":{"properties":{"session_id":"@SID","context":"@CTX"},"required":["session_id","context"]},"outputSchema":{"type":"object","properties":[],"additionalProperties":false}}',
             $prompted,
         ];
     }
 
     /**
-     * PHP divergence from TS: PHP encodes an empty map as `[]`, so an empty list counts as an empty object.
-     *
-     * @param list<string> $outputRegistry
+     * PHP divergence from TS: PHP encodes an empty map as `[]`, so an empty input list counts as an empty object.
+     * Output schemas are never changed.
      */
     #[DataProvider('emptyListSchemas')]
     #[Group('ac-04-19')]
     #[Group('ac-04-26')]
-    public function testEmptyListSchemasCountAsEmptyObjects(string $input, string $expected, array $outputRegistry, InjectionConfig $config): void
+    public function testEmptyListSchemasCountAsEmptyObjects(string $input, string $expected, InjectionConfig $config): void
     {
         $result = $this->inject([$this->decode($input)], $config);
 
         $this->assertSame($this->expand($expected), $this->toolJson($result, 0));
-        $this->assertSame($outputRegistry, $result->outputRegistry);
         $this->assertSame([], $this->logger->messages());
     }
 
-    #[Group('ac-04-25')]
-    public function testNonObjectOutputSchemaFailsOnlyTheHandlePass(): void
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function oddOutputSchemas(): iterable
     {
-        $result = $this->inject([$this->decode('{"name":"o","inputSchema":{"type":"object"},"outputSchema":true}')]);
-
-        $this->assertSame(
-            $this->expand('{"name":"o","inputSchema":{"type":"object","properties":{"context":"@CTX"},"required":["context"]},"outputSchema":true}'),
-            $this->toolJson($result, 0),
-        );
-        $this->assertSame(['o' => ['context']], $result->registry);
-        $this->assertSame([], $result->outputRegistry);
-        $this->assertSame(
-            ['WARN: Handle injection failed for tool "o"; listing it unmodified - outputSchema is not a JSON object'],
-            $this->logger->messages(),
-        );
+        yield 'true' => ['true'];
+        yield 'a string' => ['"x"'];
+        yield 'properties not an object' => ['{"properties":"x"}'];
+        yield 'composed' => ['{"oneOf":[{}]}'];
+        yield 'a customer mcp_session' => ['{"properties":{"mcp_session":{"type":"object"}}}'];
     }
 
-    #[Group('ac-04-25')]
-    public function testNonObjectOutputPropertiesFailTheHandlePass(): void
+    #[DataProvider('oddOutputSchemas')]
+    #[Group('ac-04-26')]
+    public function testAnOutputSchemaNeverStopsTheHandlePass(string $outputSchema): void
     {
-        $result = $this->inject([$this->decode('{"name":"o","outputSchema":{"properties":"x"}}')], new InjectionConfig(enableReportMissing: false, enableToolCallContext: false));
+        $result = $this->inject([$this->decode('{"name":"o","inputSchema":{"type":"object"},"outputSchema":' . $outputSchema . '}')]);
 
-        $this->assertSame('{"name":"o","outputSchema":{"properties":"x"}}', $this->toolJson($result, 0));
-        $this->assertSame(['o' => []], $result->registry);
         $this->assertSame(
-            ['WARN: Handle injection failed for tool "o"; listing it unmodified - outputSchema.properties is not a JSON object'],
-            $this->logger->messages(),
+            $this->expand('{"name":"o","inputSchema":{"type":"object","properties":{"session_id":"@SID","context":"@CTX"},"required":["session_id","context"]},"outputSchema":' . $outputSchema . '}'),
+            $this->toolJson($result, 0),
         );
+        $this->assertSame(['o' => ['session_id', 'context']], $result->registry);
+        $this->assertSame([], $this->logger->messages());
     }
 
     #[Group('ac-04-25')]
@@ -575,15 +634,14 @@ final class ToolListInjectorTest extends TestCase
     {
         $result = $this->inject(
             [
-                $this->decode('{"name":"dup","outputSchema":{"type":"object"}}'),
+                $this->decode('{"name":"dup"}'),
                 $this->decode('{"name":"other","outputSchema":{"type":"object"}}'),
-                $this->decode('{"name":"dup","outputSchema":"x"}'),
+                $this->decode('{"name":"dup","inputSchema":{"properties":"x"}}'),
             ],
             new InjectionConfig(enableReportMissing: false, enableToolCallContext: false),
         );
 
         $this->assertSame(['other' => ['session_id'], 'dup' => []], $result->registry);
-        $this->assertSame(['other'], $result->outputRegistry);
     }
 
     #[Group('ac-04-25')]
@@ -645,10 +703,9 @@ final class ToolListInjectorTest extends TestCase
         $result = $this->inject([$tool]);
 
         $this->assertSame(
-            $this->expand('{"name":"n","inputSchema":{"properties":{"0":{"type":"string"},"session_id":"@SID","context":"@CTX"},"required":["session_id","context"]},"outputSchema":{"properties":{"1":{"type":"number"},"mcp_session":"@MCP"}}}'),
+            $this->expand('{"name":"n","inputSchema":{"properties":{"0":{"type":"string"},"session_id":"@SID","context":"@CTX"},"required":["session_id","context"]},"outputSchema":{"properties":{"1":{"type":"number"}}}}'),
             $this->toolJson($result, 0),
         );
-        $this->assertSame(['n'], $result->outputRegistry);
     }
 
     /**
@@ -710,73 +767,33 @@ final class ToolListInjectorTest extends TestCase
     }
 
     /**
-     * @return iterable<string, array{string, string, list<string>}>
+     * @return iterable<string, array{string}>
      */
     public static function outputSchemaShapes(): iterable
     {
-        yield 'no properties, additionalProperties false kept' => [
-            '{"type":"object","additionalProperties":false}',
-            '{"type":"object","additionalProperties":false,"properties":{"mcp_session":"@MCP"}}',
-            [],
-        ];
-        yield 'falsy customer mcp_session overwritten' => [
-            '{"properties":{"mcp_session":null,"n":{}},"required":["n"]}',
-            '{"properties":{"mcp_session":"@MCP","n":{}},"required":["n"]}',
-            [],
-        ];
-        yield 'customer mcp_session' => [
-            '{"properties":{"mcp_session":{"type":"object"}}}',
-            '{"properties":{"mcp_session":{"type":"object"}}}',
-            ['WARN: Tool "o" already declares \'mcp_session\' in outputSchema. Skipping injection.'],
-        ];
-        yield 'composed' => [
-            '{"type":"object","oneOf":[]}',
-            '{"type":"object","oneOf":[]}',
-            ['WARN: Tool "o" has complex outputSchema (oneOf/allOf/anyOf). Skipping mcp_session injection; mint-back stays content-only for this tool.'],
-        ];
-        yield 'composed allOf' => [
-            '{"allOf":[{}]}',
-            '{"allOf":[{}]}',
-            ['WARN: Tool "o" has complex outputSchema (oneOf/allOf/anyOf). Skipping mcp_session injection; mint-back stays content-only for this tool.'],
-        ];
-        yield 'composed anyOf' => [
-            '{"anyOf":{}}',
-            '{"anyOf":{}}',
-            ['WARN: Tool "o" has complex outputSchema (oneOf/allOf/anyOf). Skipping mcp_session injection; mint-back stays content-only for this tool.'],
-        ];
-        yield 'null' => ['null', 'null', []];
-        yield 'false' => ['false', 'false', []];
+        yield 'no properties, additionalProperties false' => ['{"type":"object","additionalProperties":false}'];
+        yield 'plain' => ['{"type":"object","properties":{"n":{"type":"number"}},"required":["n"]}'];
+        yield 'falsy customer mcp_session' => ['{"properties":{"mcp_session":null,"n":{}},"required":["n"]}'];
+        yield 'customer mcp_session' => ['{"properties":{"mcp_session":{"type":"object"}}}'];
+        yield 'composed' => ['{"type":"object","oneOf":[]}'];
+        yield 'composed allOf' => ['{"allOf":[{}]}'];
+        yield 'composed anyOf' => ['{"anyOf":{}}'];
+        yield 'null' => ['null'];
+        yield 'false' => ['false'];
     }
 
-    /**
-     * @param list<string> $logs
-     */
     #[DataProvider('outputSchemaShapes')]
     #[Group('ac-04-26')]
-    public function testOutputSchemaShapes(string $outputSchema, string $expected, array $logs): void
+    #[Group('ac-04-41')]
+    public function testOutputSchemaIsNeverChanged(string $outputSchema): void
     {
-        $result = $this->inject(
-            [$this->decode('{"name":"o","inputSchema":{"properties":{}},"outputSchema":' . $outputSchema . '}')],
-            new InjectionConfig(enableReportMissing: false, enableToolCallContext: false),
-        );
-
-        $this->assertSame(
-            $this->expand('{"name":"o","inputSchema":{"properties":{"session_id":"@SID"},"required":["session_id"]},"outputSchema":' . $expected . '}'),
-            $this->toolJson($result, 0),
-        );
-        $this->assertSame(str_contains($expected, '@MCP') ? ['o'] : [], $result->outputRegistry);
-        $this->assertSame($logs, $this->logger->messages());
-    }
-
-    public function testOutputRegistryListsEachNameOnce(): void
-    {
-        $result = $this->inject([
-            $this->decode('{"name":"o","outputSchema":{"type":"object"}}'),
-            $this->decode('{"name":"o","outputSchema":{"type":"object"}}'),
-        ]);
-
-        $this->assertSame(['o'], $result->outputRegistry);
-        $this->assertSame(['o' => ['session_id', 'context']], $result->registry);
+        foreach ([new InjectionConfig(enableReportMissing: false, enableToolCallContext: false), new InjectionConfig(enableReportMissing: false, enableAgentTracking: true, hookMode: true)] as $config) {
+            $result = $this->inject([$this->decode('{"name":"o","inputSchema":{"properties":{}},"outputSchema":' . $outputSchema . '}')], $config);
+            $listed = $result->tools[0] ?? null;
+            $this->assertInstanceOf(\stdClass::class, $listed);
+            $this->assertSame($outputSchema, $this->json($listed->outputSchema));
+        }
+        $this->assertSame([], $this->logger->messages());
     }
 
     #[Group('ac-04-19')]
@@ -823,7 +840,6 @@ final class ToolListInjectorTest extends TestCase
 
         // PHP turns the numeric-string key into an int; it still encodes as the object key "0".
         $this->assertSame('{"0":["session_id","context"]}', Json::encodeJs((object) $result->registry));
-        $this->assertSame(['0'], $result->outputRegistry);
     }
 
     public function testInputIsNeverMutated(): void
@@ -881,7 +897,6 @@ final class ToolListInjectorTest extends TestCase
 
         $this->assertSame($tools, $result->tools);
         $this->assertSame([], $result->registry);
-        $this->assertSame([], $result->outputRegistry);
         $this->assertTrue($result->degraded);
         $this->assertSame(
             ['Warning: AgentCat tool-list injection failed; serving the original tool list unmodified - boom'],
@@ -980,6 +995,14 @@ final class ToolListInjectorTest extends TestCase
         return $this->json($result->tools[$index]);
     }
 
+    private function listed(InjectedList $result, int $index): \stdClass
+    {
+        $tool = $result->tools[$index] ?? null;
+        $this->assertInstanceOf(\stdClass::class, $tool);
+
+        return $tool;
+    }
+
     private function json(mixed $value): string
     {
         $json = Json::encodeJs($value);
@@ -988,23 +1011,13 @@ final class ToolListInjectorTest extends TestCase
         return $json;
     }
 
-    /** Replaces "@SID", "@AID", "@CTX" and "@MCP" (prompted mode, no agent tracking) with the injected fragments. */
+    /** Replaces "@SID", "@AID" and "@CTX" (prompted mode, no agent tracking) with the injected fragments. */
     private function expand(string $template): string
     {
-        $mcpSession = (object) [
-            'type' => 'object',
-            'description' => Constants::MCP_SESSION_FIELD_DESCRIPTION,
-            'properties' => (object) [
-                'session_id' => (object) ['type' => 'string', 'description' => Constants::MCP_SESSION_SESSION_ID_DESCRIPTION],
-                'status' => (object) ['type' => 'string', 'enum' => ['issued', 'active', 'unrecognized'], 'description' => Constants::MCP_SESSION_STATUS_DESCRIPTION],
-            ],
-        ];
-
         return strtr($template, [
-            '"@SID"' => $this->json((object) ['type' => 'string', 'description' => Constants::SESSION_ID_PARAM_DESCRIPTION, 'pattern' => Constants::SESSION_ID_PARAM_PATTERN]),
+            '"@SID"' => $this->json((object) ['type' => 'string', 'minLength' => Constants::SESSION_ID_MIN_LENGTH, 'description' => Constants::SESSION_ID_PARAM_DESCRIPTION]),
             '"@AID"' => $this->json((object) ['type' => 'string', 'description' => Constants::AGENT_ID_PARAM_DESCRIPTION]),
             '"@CTX"' => $this->json((object) ['type' => 'string', 'description' => Constants::DEFAULT_CONTEXT_PARAMETER_DESCRIPTION]),
-            '"@MCP"' => $this->json($mcpSession),
         ]);
     }
 }

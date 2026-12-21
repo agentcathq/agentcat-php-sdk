@@ -55,11 +55,13 @@ final class ConfigOptionsTest extends TestCase
             'disable_diagnostics' => 'true',
             'disable_signal_handlers' => true,
             'exporters' => ['otlp' => ['type' => 'otlp', 'endpoint' => 'http://127.0.0.1:1/v1/traces']],
+            'get_more_tools_security_schemes' => [['type' => 'noauth']],
         ], ServerTracker::BRIDGE_KEYS, $this->resolve);
 
         $this->assertSame('http://127.0.0.1:1', $options->apiBaseUrl);
         $this->assertSame([false, false, false, 'Why?', true, true, true], [$options->enableReportMissing, $options->enableTracing, $options->enableToolCallContext, $options->customContextDescription, $options->enableAgentTracking, $options->disableDiagnostics, $options->disableSignalHandlers]);
         $this->assertInstanceOf(OtlpExporter::class, $options->exporters['otlp'] ?? null);
+        $this->assertSame([['type' => 'noauth']], $options->getMoreToolsSecuritySchemes);
         $this->assertSame([], $this->logger->messages());
     }
 

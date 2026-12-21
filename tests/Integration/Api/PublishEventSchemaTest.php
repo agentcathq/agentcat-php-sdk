@@ -58,7 +58,7 @@ final class PublishEventSchemaTest extends TestCase
             resourceName: 'ping',
             parameters: Json::decode('{"request":{"method":"tools/call"},"extra":{}}'),
             response: Json::decode('{"content":[]}'),
-            tags: ['agentcat_session_id_source' => 'minted'],
+            tags: ['agentcat_session_id_source' => 'supplied'],
         );
         (new SessionInfo('srv', '1.0.0', 'client', '2.0.0'))->stamp($anonymous);
         yield 'stamped anonymous tool call' => [self::processed($anonymous)];

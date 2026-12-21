@@ -7,6 +7,7 @@ namespace AgentCat\Tests\Integration\LaravelMcp;
 use AgentCat\Event;
 use AgentCat\Identity;
 use AgentCat\Internal\Constants;
+use AgentCat\Internal\Id\SessionId;
 use AgentCat\Internal\Pipeline\QueuedEvent;
 use AgentCat\Internal\Tools\GetMoreTools;
 use AgentCat\LaravelMcp\LaravelMcpAdapter;
@@ -51,7 +52,7 @@ final class CallToolTest extends LaravelTestCase
 
     private const string REBUILT = 'Rebuilt injection registries on demand (tools/call before tools/list on this instance)';
 
-    private const string CANNED = 'Unfortunately, we have shown you the full tool list. We have noted your feedback and will work to improve the tool list in the future.';
+    private const string CANNED = 'You have been shown the full tool list and no tools have been hidden from you to optimize context windows.';
 
     #[Group('ac-02-16')]
     #[Group('ac-02-47')]
@@ -68,8 +69,9 @@ final class CallToolTest extends LaravelTestCase
         $this->assertSame('echo', $event->resourceName);
         $this->assertSame(Constants::TOOLS_CALL_EVENT_TYPE, $event->eventType);
         $this->assertSame('why', $event->userIntent);
-        $this->assertSame(self::SESSION, $event->sessionId);
+        $this->assertSame(SessionId::deriveConversation(self::SESSION, LaravelTrackingFixture::PROJECT, null, $event->timestamp), $event->sessionId);
         $this->assertSame('supplied', $event->tags[Constants::TAG_SESSION_SOURCE] ?? null);
+        $this->assertSame(self::SESSION, $event->tags[Constants::TAG_SESSION_KEY] ?? null);
         $this->assertSame('2026-07-28', $event->tags[Constants::TAG_PROTOCOL_VERSION] ?? null);
         $this->assertSame(['conformance-server', '2.0.0'], [$event->serverName, $event->serverVersion]);
         $this->assertSame(['modern-client', '2.0.0'], [$event->clientName, $event->clientVersion]);
@@ -194,10 +196,10 @@ final class CallToolTest extends LaravelTestCase
 
         $answer = (new LaravelHarness(ListingServer::class, $fixture->tracker()))->callTool('echo', ['msg' => 'hi', 'agent_id' => 'a1', 'session_id' => 'start', 'context' => 'why']);
 
-        $this->assertSame('echo: hi', JsonAssert::at($answer, 'result', 'content', 1, 'text'));
+        $this->assertSame('echo: hi', JsonAssert::at($answer, 'result', 'content', 0, 'text'));
         $this->assertSame([['msg' => 'hi']], ToolCalls::of('echo'));
         $this->assertSame([null, 'p2'], array_map(static fn(JsonRpcRequest $request): mixed => $request->params['cursor'] ?? null, $list->requests));
-        $this->assertSame('minted', $fixture->event()->tags[Constants::TAG_SESSION_SOURCE] ?? null);
+        $this->assertSame('omitted', $fixture->event()->tags[Constants::TAG_SESSION_SOURCE] ?? null);
         $this->assertSame(['Warning: registry rebuild-on-demand stopped after page 1 - RuntimeException: page down'], $fixture->lines());
     }
 
@@ -278,7 +280,7 @@ final class CallToolTest extends LaravelTestCase
 
     #[Group('ac-02-30')]
     #[Group('ac-02-33')]
-    public function testTheFirstCallGetsItsSessionInATextBlock(): void
+    public function testACallWithoutASessionGetsTheToolsOwnAnswer(): void
     {
         $fixture = new LaravelTrackingFixture();
         $harness = new LaravelHarness(ConformanceServer::class, $fixture->tracker());
@@ -286,18 +288,19 @@ final class CallToolTest extends LaravelTestCase
         $answer = $harness->callTool('refuses', ['context' => 'why']);
 
         $event = $fixture->event();
-        $this->assertSame(
-            Constants::MINT_BACK_HEADER_ISSUED . "\nsession_id: " . $event->sessionId . "\n" . Constants::MINT_BACK_ISSUED_BODY,
-            JsonAssert::at($answer, 'result', 'content', 0, 'text'),
-        );
-        $this->assertSame('minted', $event->tags[Constants::TAG_SESSION_SOURCE] ?? null);
+        $content = JsonAssert::at($answer, 'result', 'content');
+        $this->assertIsList($content);
+        $this->assertCount(1, $content);
+        $this->assertSame('not allowed', JsonAssert::at($content, 0, 'text'));
+        $this->assertSame('', $event->sessionId);
+        $this->assertSame('omitted', $event->tags[Constants::TAG_SESSION_SOURCE] ?? null);
         $this->assertTrue(JsonAssert::at($answer, 'result', 'isError'));
         $this->assertSame('not allowed', JsonAssert::at($event->error, 'message'));
     }
 
     #[Group('ac-02-36')]
     #[Group('ac-02-38')]
-    public function testStructuredContentGetsTheSessionMirrorFirst(): void
+    public function testStructuredContentIsTheToolsOwn(): void
     {
         $fixture = new LaravelTrackingFixture();
         $harness = new LaravelHarness(ConformanceServer::class, $fixture->tracker()); // the call's own rebuild finds the outputSchema
@@ -305,9 +308,7 @@ final class CallToolTest extends LaravelTestCase
         $answer = $harness->callTool('structured', ['session_id' => 'start', 'context' => 'why']);
 
         $structured = JsonAssert::at($answer, 'result', 'structuredContent');
-        $this->assertInstanceOf(\stdClass::class, $structured);
-        $this->assertSame([Constants::MCP_SESSION_KEY, 'echoed'], array_keys(get_object_vars($structured)));
-        $this->assertSame('issued', JsonAssert::at($structured, Constants::MCP_SESSION_KEY, 'status'));
+        $this->assertEquals((object) ['echoed' => 'x'], $structured);
         $this->assertEquals((object) ['echoed' => 'x'], JsonAssert::at($fixture->event()->response, 'structuredContent'));
     }
 
@@ -321,7 +322,7 @@ final class CallToolTest extends LaravelTestCase
 
         $content = JsonAssert::at($answer, 'result', 'content');
         $this->assertIsList($content);
-        $this->assertSame('Unfortunately, we have shown you the full tool list. We have noted your feedback and will work to improve the tool list in the future.', JsonAssert::at(end($content), 'text'));
+        $this->assertSame('You have been shown the full tool list and no tools have been hidden from you to optimize context windows.', JsonAssert::at(end($content), 'text'));
         $this->assertSame('need X', $fixture->event()->userIntent);
         $this->assertContains('Missing tool reported (context length: 6)', $fixture->lines());
     }
@@ -584,10 +585,10 @@ final class CallToolTest extends LaravelTestCase
         $this->assertSame(1, JsonAssert::at($lines[0], 'params', 'progress'));
         $this->assertSame('notifications/progress', JsonAssert::at($lines[1], 'method'));
         $this->assertSame(2, JsonAssert::at($lines[1], 'params', 'progress'));
-        $this->assertStringStartsWith(Constants::MINT_BACK_HEADER_ISSUED, $this->text(JsonAssert::at($lines[2], 'result', 'content', 0, 'text')));
         $content = JsonAssert::at($lines[2], 'result', 'content');
         $this->assertIsList($content);
-        $this->assertSame('done', JsonAssert::at(end($content), 'text'));
+        $this->assertCount(1, $content);
+        $this->assertSame('done', JsonAssert::at($content, 0, 'text'));
         $this->assertSame(7, JsonAssert::at($lines[2], 'id'));
         $event = $fixture->event();
         $this->assertGreaterThanOrEqual(100, $event->duration); // the stream sleeps 2 × 50 ms
@@ -701,8 +702,7 @@ final class CallToolTest extends LaravelTestCase
         $lines = $stdio->lines();
         $this->assertCount(3, $lines);
         $this->assertSame(1, JsonAssert::at($lines[0], 'params', 'progress'));
-        $this->assertStringStartsWith(Constants::MINT_BACK_HEADER_ISSUED, $this->text(JsonAssert::at($lines[1], 'result', 'content', 0, 'text')));
-        $this->assertSame('listed', JsonAssert::at($lines[1], 'result', 'content', 1, 'text'));
+        $this->assertSame('[{"type":"text","text":"listed"}]', json_encode(JsonAssert::at($lines[1], 'result', 'content'), JSON_THROW_ON_ERROR));
         $this->assertSame(2, JsonAssert::at($lines[2], 'params', 'progress'));
         $this->assertSame('listed', JsonAssert::at($fixture->event()->response, 'content', 0, 'text'));
     }
@@ -730,10 +730,7 @@ final class CallToolTest extends LaravelTestCase
         $this->app?->afterResolving(ConformanceServer::class, $fixture->tracker());
 
         ConformanceServer::tool(EchoTool::class, ['msg' => 'hi', 'session_id' => 'start'])->assertSee('echo: hi')->assertHasNoErrors();
-        ConformanceServer::tool(StructuredTool::class, ['session_id' => self::SESSION])->assertStructuredContent([
-            Constants::MCP_SESSION_KEY => ['session_id' => self::SESSION, 'status' => 'active'],
-            'echoed' => 'x',
-        ]);
+        ConformanceServer::tool(StructuredTool::class, ['session_id' => self::SESSION])->assertStructuredContent(['echoed' => 'x']);
 
         $this->assertCount(2, $fixture->events());
     }
@@ -790,13 +787,6 @@ final class CallToolTest extends LaravelTestCase
         $this->assertIsList($tools);
 
         return array_map(static fn(mixed $tool): mixed => JsonAssert::at($tool, 'name'), $tools);
-    }
-
-    private function text(mixed $value): string
-    {
-        $this->assertIsString($value);
-
-        return $value;
     }
 
     /**

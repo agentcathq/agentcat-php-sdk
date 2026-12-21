@@ -67,8 +67,6 @@ final class ListingFixturesTest extends TestCase
         $this->assertSame($expectedTools, Json::encodeJs($result->tools));
         $this->assertJsonModel($result->tools);
         $this->assertSame($this->normalizedRegistry($expected->registry), $this->normalizedRegistry($result->registry));
-        $this->assertIsArray($expected->outputRegistry);
-        $this->assertEqualsCanonicalizing($expected->outputRegistry, $result->outputRegistry);
     }
 
     /** Objects are \stdClass and arrays are lists at every level, so later rewrites see the wire shapes. */

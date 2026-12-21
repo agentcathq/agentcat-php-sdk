@@ -100,7 +100,7 @@ final class SymfonyConformanceTest extends SymfonyTestCase
         $session = $harness->sessionId();
         $this->assertIsString($session);
         $this->assertSame([$session, 'http://127.0.0.1/mcp/conformance', $session], [JsonAssert::at($extra, 'sessionId'), JsonAssert::at($extra, 'requestInfo', 'url'), JsonAssert::at($extra, 'requestInfo', 'headers', 'mcp-session-id')]);
-        $this->assertSame(self::SESSION, $event->sessionId);
+        $this->assertSame($this->derived($event), $event->sessionId);
         $modern = $this->onlyEvent($fresh);
         $extra = JsonAssert::at($modern->parameters, 'extra');
         $this->assertSame(['requestId', '_meta', 'requestInfo'], array_keys((array) $extra));

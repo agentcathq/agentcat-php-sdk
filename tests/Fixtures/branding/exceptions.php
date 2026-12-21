@@ -44,18 +44,6 @@ return [
             'reason' => 'PHP servers get the 2026-07-28 update from mcp/sdk and laravel/mcp, not from the MCP TypeScript SDK v2; there is no earlier PHP release to call v1.',
         ],
     ],
-    'How it works' => [
-        [
-            'typescript' => 'Values are validated: anything AgentCat did not issue is rejected rather than adopted, and the agent is told to re-send the ID it was given.',
-            'php' => 'Values are validated: anything that is not a well-formed AgentCat session ID is rejected rather than adopted, and the agent is told to re-send the ID it was given.',
-            'reason' => 'AgentCat checks the shape of a session ID, not where it came from: a well-formed ID that another server issued is adopted.',
-        ],
-        [
-            'typescript' => 'For tools that declare an output schema, issued IDs are also mirrored into `structuredContent` (as `_mcp_instructions`), so clients that only read structured results still receive them.',
-            'php' => 'For tools that declare an output schema, issued IDs are also mirrored into `structuredContent` (as `mcp_session`), so clients that only read structured results still receive them.',
-            'reason' => 'The mirror is the `mcp_session` key; `_mcp_instructions` is the name it had before TypeScript SDK 2.1.0.',
-        ],
-    ],
     'Identifying users' => [
         [
             'typescript' => '`identify` (like every AgentCat hook) runs concurrently with your tool handler and never adds latency to tool calls: a slow lookup — or a hook that fails outright — costs analytics data for that event, never your tool\'s response time.',

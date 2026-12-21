@@ -408,7 +408,7 @@ final class ServiceProviderTest extends BridgeTestCase
         $answer = $harness->callTool('echo', ['msg' => 'hi', 'session_id' => 'start']);
         $this->assertTrue(EventQueue::global()->flush(1.0));
 
-        $this->assertSame('echo: hi', JsonAssert::at($answer, 'result', 'content', 1, 'text'));
+        $this->assertSame('echo: hi', JsonAssert::at($answer, 'result', 'content', 0, 'text'));
         $started = 'AgentCat setup started | project (telemetry-only) | sdk laravel-mcp/server | signals laravelMcpServer';
         $nowhere = 'Warning: No projectId provided and no exporters configured. Events will not be sent anywhere.'; // only null exporter entries
         $complete = 'AgentCat setup complete | project (telemetry-only) | tracing=true context=true reportMissing=true exporters=0';

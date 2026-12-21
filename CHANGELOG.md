@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Behavior changes
+
+- **Sessions take one step.** The agent sends one `session_id` value for the whole conversation. The SDK derives the `ses_` session ID from that value, your project ID, the identified user (when `identify` resolves one) and the UTC date. The agent no longer sends `start` and waits for an issued ID. The SDK derives the session ID after `identify` and before `redactEvent`. A number is a value too: `1767225600000` gives the same session ID as the string `1767225600000`.
+- **Tool results are unchanged.** The SDK adds nothing to `content` or `structuredContent` and does not edit a declared `outputSchema`. The `[session_id issued …]` text block and the `mcp_session` field are gone. A `ResponseEvent` listener of `mcp/sdk` now sees a result type of your own as your handler returned it.
+- A call with no usable `session_id` publishes its event without a session ID, and AgentCat assigns the session. The SDK no longer creates a random session ID. A missing or empty value, `start` (in any case) and a value that is not a string or a number count as no usable value.
+- The same applies when `resolveSessionId` returns nothing, returns a blank string or throws.
+- The injected `session_id` input has `minLength: 8` and no `pattern`.
+- New event tags: `agentcat_session_version` and `agentcat_session_key`. The tag `agentcat_session_id_source` is now `supplied`, `omitted`, `hook` or `foreign`.
+
+### Added
+
+- `get_more_tools` has a `title`, `Get More Tools`.
+- The `getMoreToolsSecuritySchemes` option sets `_meta.securitySchemes` on `get_more_tools`. In Laravel and Symfony, the configuration key is `get_more_tools_security_schemes`. Submitting your server for an app directory review? Set `getMoreToolsSecuritySchemes` so that `get_more_tools` declares the same sign-in as your other tools. Without the option, the SDK copies the schemes when all of your tools declare the same ones. When `mcp/sdk` or `laravel/mcp` lists the tools in pages, the SDK compares the tools of the last page only.
+
+### Changed
+
+- The descriptions of the injected inputs and of `get_more_tools` have new text.
+
+### Migration
+
+- If your code or tests read `mcp_session` or the issued-ID text block from a result, remove that code.
+- If your tests compare tool input schemas or descriptions, update them.
+- A conversation that crosses UTC midnight becomes two sessions.
+
 ## [1.2.1] - 2026-11-26
 
 ### Security

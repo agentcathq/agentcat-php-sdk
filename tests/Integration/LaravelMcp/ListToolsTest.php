@@ -50,7 +50,7 @@ final class ListToolsTest extends LaravelTestCase
         $schema = JsonAssert::at($result, 'tools', 0, 'inputSchema');
         $this->assertSame(['msg', 'session_id', 'context'], $this->keys(JsonAssert::at($schema, 'properties')));
         $this->assertSame(['msg', 'session_id', 'context'], JsonAssert::at($schema, 'required'));
-        $this->assertSame(Constants::SESSION_ID_PARAM_PATTERN, JsonAssert::at($schema, 'properties', 'session_id', 'pattern'));
+        $this->assertSame(Constants::SESSION_ID_MIN_LENGTH, JsonAssert::at($schema, 'properties', 'session_id', 'minLength'));
         $this->assertSame(GetMoreTools::descriptor()->description, JsonAssert::at($result, 'tools', 5, 'description'));
     }
 

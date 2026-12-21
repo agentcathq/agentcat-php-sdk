@@ -42,6 +42,63 @@ final class PendingHooksTest extends TestCase
         $this->assertSame([], PendingHooks::build($this->server(new Options()), $this->call()));
     }
 
+    #[Group('ac-04-51')]
+    public function testASessionKeyDerivesTheSessionFromProjectAndDate(): void
+    {
+        $event = $this->apply(new Options(), 'proj_abc', [], 'fix-login-bug', '2026-12-21T23:59:59.999Z');
+
+        $this->assertSame('ses_2bukOKpFdv94B4gdzXGEsl6mWBL', $event->sessionId); // the cross-SDK conversation vector 2
+        $this->assertSame([], $this->logger->messages());
+    }
+
+    #[Group('ac-04-51')]
+    public function testTheSessionUsesTheActorThatIdentifyResolved(): void
+    {
+        $options = new Options(identify: static fn(ToolCall $c): Identity => new Identity('user-1'));
+
+        $event = $this->apply($options, 'proj_abc', [], 'fix-login-bug', '2026-12-21T23:59:59.999Z');
+
+        $this->assertSame('ses_2c4WrzCvn46X8P0oaqtxlQzqn5b', $event->sessionId); // the cross-SDK conversation vector 1
+        $this->assertSame('user-1', $event->identifyActorGivenId);
+    }
+
+    #[Group('ac-04-51')]
+    public function testTheDateIsTheUtcDateOfTheEventTimestamp(): void
+    {
+        $options = new Options(identify: static fn(ToolCall $c): Identity => new Identity('user-1'));
+
+        $event = $this->apply($options, 'proj_abc', [], 'fix-login-bug', '2026-12-22T00:00:00.000Z');
+
+        $this->assertSame('ses_2bgM3puT2VJNeg5e65Dca6l0l6z', $event->sessionId); // the cross-SDK conversation vector 4
+    }
+
+    /** @return iterable<string, array{\Closure(ToolCall): mixed}> */
+    public static function anonymousIdentities(): iterable
+    {
+        yield 'null' => [static fn(ToolCall $c): ?Identity => null];
+        yield 'throws' => [static fn(ToolCall $c): never => throw new \RuntimeException('down')];
+        yield 'empty user ID' => [static fn(ToolCall $c): Identity => new Identity('')];
+        yield 'not an Identity' => [static fn(ToolCall $c): array => ['userId' => 'user-1']];
+    }
+
+    /** @param \Closure(ToolCall): mixed $identify */
+    #[Group('ac-04-51')]
+    #[DataProvider('anonymousIdentities')]
+    public function testWithoutAnIdentifiedUserTheActorIsEmpty(\Closure $identify): void
+    {
+        $event = $this->apply(Options::fromArray(['identify' => $identify]), 'proj_abc', [], 'fix-login-bug', '2026-12-21T23:59:59.999Z');
+
+        $this->assertSame('ses_2bukOKpFdv94B4gdzXGEsl6mWBL', $event->sessionId);
+    }
+
+    #[Group('ac-04-51')]
+    public function testTelemetryOnlyModeHashesAnEmptyProject(): void
+    {
+        $event = $this->apply(new Options(), '', [], 'fix-login-bug', '2026-12-21T23:59:59.999Z');
+
+        $this->assertSame('ses_2bTpVmIFpy1xoPHmjaKvUicFz9r', $event->sessionId); // the cross-SDK conversation vector 3
+    }
+
     #[Group('ac-03-26')]
     #[Group('ac-01-27')]
     public function testResolveSessionIdDerivesTheSessionId(): void
@@ -63,7 +120,7 @@ final class PendingHooksTest extends TestCase
     /** The hook result is the first tag key and stays the first. */
     public function testSessionSourceKeepsItsPosition(): void
     {
-        $event = $this->apply(new Options(resolveSessionId: static fn(ToolCall $c): string => 'x'), 'proj_1', ['agentcat_session_id_source' => 'minted', 'other' => 'o']);
+        $event = $this->apply(new Options(resolveSessionId: static fn(ToolCall $c): string => 'x'), 'proj_1', ['agentcat_session_id_source' => 'hook', 'other' => 'o']);
 
         $this->assertSame(['agentcat_session_id_source' => 'hook', 'other' => 'o'], $event->tags);
     }
@@ -78,23 +135,26 @@ final class PendingHooksTest extends TestCase
     }
 
     #[Group('ac-01-29')]
+    #[Group('ac-04-55')]
     #[DataProvider('unusableSessionIds')]
-    public function testUnusableSessionIdIsMinted(mixed $value): void
+    public function testUnusableSessionIdGivesNoSession(mixed $value): void
     {
         $event = $this->apply(Options::fromArray(['resolveSessionId' => static fn(ToolCall $c): mixed => $value]), 'proj_1');
 
-        $this->assertMatchesRegularExpression(SessionId::PATTERN, $event->sessionId);
-        $this->assertSame(['agentcat_session_id_source' => 'minted'], $event->tags);
+        $this->assertSame('', $event->sessionId);
+        // As in TypeScript: the version tag is set on the request path, where the source of hook mode is `hook`.
+        $this->assertSame(['agentcat_session_id_source' => 'omitted'], $event->tags);
         $this->assertSame([], $this->logger->messages());
     }
 
     #[Group('ac-01-29')]
-    public function testThrowingResolveSessionIdIsMintedAndLogged(): void
+    #[Group('ac-04-55')]
+    public function testThrowingResolveSessionIdGivesNoSessionAndIsLogged(): void
     {
         $event = $this->apply(new Options(resolveSessionId: static fn(ToolCall $c): never => throw new \RuntimeException('no')), 'proj_1');
 
-        $this->assertMatchesRegularExpression(SessionId::PATTERN, $event->sessionId);
-        $this->assertSame(['agentcat_session_id_source' => 'minted'], $event->tags);
+        $this->assertSame('', $event->sessionId);
+        $this->assertSame(['agentcat_session_id_source' => 'omitted'], $event->tags);
         $this->assertSame(['resolveSessionId hook error: RuntimeException: no'], $this->logger->messages());
     }
 
@@ -359,10 +419,10 @@ final class PendingHooksTest extends TestCase
     }
 
     /** @param array<array-key, string> $tags */
-    private function apply(Options $options, string $projectId = 'proj_1', array $tags = ['agentcat_session_id_source' => 'hook']): Event
+    private function apply(Options $options, string $projectId = 'proj_1', array $tags = ['agentcat_session_id_source' => 'hook'], ?string $sessionKey = null, string $time = 'now'): Event
     {
-        $event = new Event(tags: $tags);
-        foreach (PendingHooks::build($this->server($options, $projectId), $this->call()) as $apply) {
+        $event = new Event(timestamp: new \DateTimeImmutable($time, new \DateTimeZone('UTC')), tags: $tags);
+        foreach (PendingHooks::build($this->server($options, $projectId), $this->call(), $sessionKey) as $apply) {
             $apply($event);
         }
 

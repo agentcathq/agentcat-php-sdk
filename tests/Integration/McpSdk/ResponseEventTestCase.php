@@ -79,7 +79,7 @@ abstract class ResponseEventTestCase extends TestCase
         $this->assertEquals($wire, Trees::of($result));
     }
 
-    public function testListenersSeeTheToolsOwnResultWhileTheWireCarriesTheMintBack(): void
+    public function testListenersSeeTheToolsOwnResultAsTheWireCarriesIt(): void
     {
         $builder = $this->builder();
         Tools::echo($builder);
@@ -89,7 +89,7 @@ abstract class ResponseEventTestCase extends TestCase
 
         $wire = HttpHarness::result($harness->callTool('echo', ['msg' => 'hi']));
 
-        $this->assertSame('echo: hi', JsonAssert::at($wire, 'content', 1, 'text'), 'the mint-back text comes first on the wire');
+        $this->assertSame('echo: hi', JsonAssert::at($wire, 'content', 0, 'text'), 'AgentCat adds no block on the wire');
         $result = $this->only('tools/call');
         $this->assertInstanceOf(CallToolResult::class, $result);
         $this->assertSame(['echo: hi'], $this->texts($result));
@@ -110,34 +110,33 @@ abstract class ResponseEventTestCase extends TestCase
 
         $result = $this->only('tools/call');
         $this->assertInstanceOf(CallToolResult::class, $result);
-        $this->assertSame([JsonAssert::at($wire, 'content', 1, 'text')], $this->texts($result), 'the mint-back text comes first on the wire');
+        $this->assertSame([JsonAssert::at($wire, 'content', 0, 'text')], $this->texts($result), 'AgentCat adds no block on the wire');
         $this->assertFalse($result->isError);
         $this->assertEquals($wire, Trees::of($result));
     }
 
-    public function testListenersSeeAnotherResultTypeAsTheCallToolResultItsTreeHolds(): void
+    /** AgentCat changes no tool result, so a result type of the customer's reaches listeners as the handler gave it. */
+    public function testListenersSeeAnotherResultTypeAsTheHandlerReturnedIt(): void
     {
         $this->beforeBuildOnly('a tools/call handler of the customer\'s');
         $builder = $this->builder();
         $this->fixture->track($builder);
-        $builder->addRequestHandler(new CustomerHandler(CallToolRequest::class, static fn(): ResultInterface => new class implements ResultInterface {
+        $custom = new class implements ResultInterface {
             /** @return array<string, mixed> */
             #[\Override]
             public function jsonSerialize(): array
             {
                 return ['content' => [['type' => 'text', 'text' => 'custom']], 'isError' => true];
             }
-        }));
+        };
+        $builder->addRequestHandler(new CustomerHandler(CallToolRequest::class, static fn(): ResultInterface => $custom));
         $harness = $this->fixture->harness($builder);
 
         $wire = HttpHarness::result($harness->callTool('anything', []));
 
-        $this->assertSame('custom', JsonAssert::at($wire, 'content', 1, 'text'), 'the mint-back text comes first on the wire');
-        $result = $this->only('tools/call');
-        $this->assertInstanceOf(CallToolResult::class, $result);
-        $this->assertSame(['custom'], $this->texts($result));
-        $this->assertTrue($result->isError);
-        $this->assertEquals($wire, Trees::of($result));
+        $this->assertSame('custom', JsonAssert::at($wire, 'content', 0, 'text'), 'AgentCat adds no block on the wire');
+        $this->assertSame($custom, $this->only('tools/call'));
+        $this->assertEquals($wire, Trees::of($custom));
     }
 
     public function testModernEraListenersSeeTheLibrarysTypes(): void

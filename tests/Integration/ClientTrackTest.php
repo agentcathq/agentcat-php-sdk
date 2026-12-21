@@ -254,7 +254,7 @@ final class ClientTrackTest extends TestCase
         ], $this->logger->messages());
         $harness = $this->initialized($server);
         $this->assertSame(['echo', GetMoreTools::NAME], $this->names($harness->listTools()));
-        $this->assertSame('echo: hi', JsonAssert::at(HttpHarness::result($harness->callTool('echo', ['msg' => 'hi', 'context' => 'why'])), 'content', 1, 'text'));
+        $this->assertSame('echo: hi', JsonAssert::at(HttpHarness::result($harness->callTool('echo', ['msg' => 'hi', 'context' => 'why'])), 'content', 0, 'text'));
         $this->assertTrue($this->queue->flush());
         $this->assertCount(1, $this->exporter->events);
         $this->assertSame(TrackedServers::get($tracked), Libraries::trackedServer($trackTheBuilder ? $server : $builder), 'the other object is the same tracked server');
@@ -327,7 +327,7 @@ final class ClientTrackTest extends TestCase
 
         $call = ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call', 'params' => HttpHarness::modernParams(['name' => 'echo', 'arguments' => ['msg' => 'hi', 'context' => 'why']], ['name' => 'modern-client', 'version' => '2.0.0'])];
         $answer = json_decode($protocol->handle(json_encode($call, JSON_THROW_ON_ERROR), HttpHarness::modernHeaders('tools/call', 'echo'))->toJson(), flags: JSON_THROW_ON_ERROR);
-        $this->assertSame('echo: hi', JsonAssert::at($answer, 'result', 'content', 1, 'text'), 'after the mint-back text');
+        $this->assertSame('echo: hi', JsonAssert::at($answer, 'result', 'content', 0, 'text'));
         $this->assertTrue($this->queue->flush());
         $this->assertCount(1, $this->exporter->events);
         $this->assertSame('why', $this->exporter->events[0]->userIntent ?? null);
@@ -566,8 +566,7 @@ final class ClientTrackTest extends TestCase
         $this->assertSame(['echo', GetMoreTools::NAME], $this->names($harness->listTools()));
         $result = HttpHarness::result($harness->callTool('echo', ['msg' => 'hi']));
         $texts = $this->texts($result);
-        $this->assertCount(1, array_filter($texts, static fn(mixed $text): bool => is_string($text) && str_starts_with($text, Constants::MINT_BACK_HEADER_ISSUED)));
-        $this->assertSame('echo: hi', $texts[1] ?? null);
+        $this->assertSame(['echo: hi'], $texts, 'one tracking: the answer is the tool\'s own');
         $this->assertSame('first', $this->event()->identifyActorGivenId);
     }
 
@@ -588,8 +587,7 @@ final class ClientTrackTest extends TestCase
         $harness = $this->harness($builder);
         $this->assertSame(['echo', GetMoreTools::NAME], $this->names($harness->listTools()));
         $texts = $this->texts(HttpHarness::result($harness->callTool('echo', ['msg' => 'hi'])));
-        $this->assertCount(1, array_filter($texts, static fn(mixed $text): bool => is_string($text) && str_starts_with($text, Constants::MINT_BACK_HEADER_ISSUED)));
-        $this->assertSame('echo: hi', $texts[1] ?? null);
+        $this->assertSame(['echo: hi'], $texts, 'one tracking: the answer is the tool\'s own');
         $this->assertSame('first', $this->event()->identifyActorGivenId, 'the first client owns the Builder');
         $this->assertSame($this->queue, TrackedServers::get($builder)?->publisher()->queue(), "the server keeps its owner's publisher");
         $this->assertTrue($other->flush());
@@ -641,8 +639,7 @@ final class ClientTrackTest extends TestCase
         $harness = $this->initialized($server);
         $this->assertSame(['echo', GetMoreTools::NAME], $this->names($harness->listTools()));
         $texts = $this->texts(HttpHarness::result($harness->callTool('echo', ['msg' => 'hi'])));
-        $this->assertCount(1, array_filter($texts, static fn(mixed $text): bool => is_string($text) && str_starts_with($text, Constants::MINT_BACK_HEADER_ISSUED)));
-        $this->assertSame('echo: hi', $texts[1] ?? null);
+        $this->assertSame(['echo: hi'], $texts, 'one tracking: the answer is the tool\'s own');
         $this->assertSame('first', $this->event()->identifyActorGivenId);
     }
 
@@ -807,7 +804,7 @@ final class ClientTrackTest extends TestCase
             $this->assertIsString($requests[0]->body);
             $body = Json::decode($requests[0]->body);
             $this->assertSame(
-                ['echo', 'harness-server', 'harness-client', 'PHP', Constants::TOOLS_CALL_EVENT_TYPE, 'minted', 'tools/call'],
+                ['echo', 'harness-server', 'harness-client', 'PHP', Constants::TOOLS_CALL_EVENT_TYPE, 'omitted', 'tools/call'],
                 [
                     JsonAssert::at($body, 'resource_name'),
                     JsonAssert::at($body, 'server_name'),

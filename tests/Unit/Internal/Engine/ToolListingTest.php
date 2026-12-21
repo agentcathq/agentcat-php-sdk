@@ -228,24 +228,6 @@ final class ToolListingTest extends TestCase
         $this->assertNotNull($before);
     }
 
-    /**
-     * D66: the pages merge into the output registry. A tool without a name is recorded there as `unknown`, but with
-     * its own `session_id` and context injection off it has no registry entry, so a merge without de-duplication
-     * would add one more copy at each listing of a long-running process.
-     */
-    public function testListingANamelessToolAgainKeepsOneOutputRegistryEntry(): void
-    {
-        $server = $this->server(new Options(enableToolCallContext: false));
-        $nameless = '{"inputSchema":{"type":"object","properties":{"session_id":{"type":"string"}}},"outputSchema":{"type":"object","properties":{}}}';
-
-        for ($listing = 1; $listing <= 5; ++$listing) {
-            ToolListing::apply($server, [$this->tool($nameless), $this->tool('{"name":"a","outputSchema":{"type":"object","properties":{}}}')], lastPage: true);
-        }
-
-        $this->assertSame(['unknown', 'a'], $server->outputRegistry); // a list: the copy removed before `a` leaves no gap
-        $this->assertSame(['a', 'get_more_tools'], $this->registered($server));
-    }
-
     /** D66: a registered tool needs no rebuild; before, any registry skipped it. */
     public function testEnsureRegistriesSkipsTheListingWhenTheToolIsRegistered(): void
     {
@@ -513,7 +495,7 @@ final class ToolListingTest extends TestCase
 
         $this->assertSame([null, 'again'], $unread->cursors);
         $this->assertSame([self::REBUILT], $this->logger->messages());
-        $this->assertSame('ok', JsonAssert::at($answer, 'content', 1, 'text'));
+        $this->assertSame('ok', JsonAssert::at($answer, 'content', 0, 'text'));
         $this->assertSame(['stripped', self::HEURISTIC], $unread->calls[0] ?? null);
         $this->assertSame(0, $read->listCalls);
         $this->assertSame(['stripped', self::INJECTED], $read->calls[0] ?? null);
@@ -540,7 +522,7 @@ final class ToolListingTest extends TestCase
 
         $this->assertSame(ToolListing::REBUILD_MAX_PAGES, $unread->listCalls);
         $this->assertSame([self::STOPPED . '100 - the limit is 100 pages'], $this->logger->messages());
-        $this->assertSame('ok', JsonAssert::at($answer, 'content', 1, 'text'));
+        $this->assertSame('ok', JsonAssert::at($answer, 'content', 0, 'text'));
         $this->assertSame(['stripped', self::HEURISTIC], $unread->calls[0] ?? null);
         $this->assertSame(0, $read->listCalls);
         $this->assertSame(['stripped', self::INJECTED], $read->calls[0] ?? null);

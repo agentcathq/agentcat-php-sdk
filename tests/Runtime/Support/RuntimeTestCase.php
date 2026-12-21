@@ -250,7 +250,7 @@ abstract class RuntimeTestCase extends TestCase
     }
 
     /**
-     * The answer to `echoCall($id, $msg)`: status 200, and `echo: <msg>` after the issued session block.
+     * The answer to `echoCall($id, $msg)`: status 200, and `echo: <msg>`.
      *
      * @param array{status: int, headers: array<string, string>, body: string, receivedAt: float} $answer
      */
@@ -258,7 +258,7 @@ abstract class RuntimeTestCase extends TestCase
     {
         $this->assertSame(200, $answer['status'], $answer['body']);
         $result = HttpHarness::result(HttpHarness::decode($answer['body'], $answer['headers']['content-type'] ?? '', $id));
-        $this->assertSame('echo: ' . $msg, JsonAssert::at($result, 'content', 1, 'text'));
+        $this->assertSame('echo: ' . $msg, JsonAssert::at($result, 'content', 0, 'text'));
     }
 
     /**

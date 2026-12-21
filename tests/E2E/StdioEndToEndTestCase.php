@@ -6,6 +6,7 @@ namespace AgentCat\Tests\E2E;
 
 use AgentCat\Internal\Constants;
 use AgentCat\Internal\Diagnostics\Diagnostics;
+use AgentCat\Internal\Id\SessionId;
 use AgentCat\Internal\Json\Json;
 use AgentCat\Tests\E2E\Support\StdioMcpClient;
 use AgentCat\Tests\Integration\Support\MockCollector;
@@ -32,6 +33,9 @@ abstract class StdioEndToEndTestCase extends TestCase
     private const string HANDSHAKE_PROTOCOL_VERSION = '2025-06-18';
 
     private const string PROJECT_ID = 'proj_sssssssssssssssssssssssssss';
+
+    /** The conversation value that the calls of a test send as `session_id`. */
+    private const string CONVERSATION = 'stdio-e2e-task';
 
     /** The 5 s shutdown budget, plus room for a slow runner. */
     private const float EOF_EXIT_SECONDS = 6.0;
@@ -108,11 +112,10 @@ abstract class StdioEndToEndTestCase extends TestCase
         $this->assertIsList($tools);
         $this->assertSame('echo', JsonAssert::at($tools, 0, 'name'));
 
-        $first = $this->resultOf($client, 'tools/call', ['name' => 'echo', 'arguments' => ['msg' => 'one', 'session_id' => 'start']]);
-        $sessionId = $this->issuedSessionId($first);
-        $this->assertSame([$this->issued($sessionId), 'echo: one'], $this->texts($first));
-        $second = $this->resultOf($client, 'tools/call', ['name' => 'echo', 'arguments' => ['msg' => 'two', 'session_id' => $sessionId]]);
-        $this->assertSame(['echo: two'], $this->texts($second), 'the issued session_id is recognized: no new block');
+        $first = $this->resultOf($client, 'tools/call', ['name' => 'echo', 'arguments' => ['msg' => 'one', 'session_id' => self::CONVERSATION]]);
+        $this->assertSame(['echo: one'], $this->texts($first));
+        $second = $this->resultOf($client, 'tools/call', ['name' => 'echo', 'arguments' => ['msg' => 'two', 'session_id' => self::CONVERSATION]]);
+        $this->assertSame(['echo: two'], $this->texts($second));
 
         $this->assertExitsAtEof($client);
         $events = $this->events(2);
@@ -121,7 +124,7 @@ abstract class StdioEndToEndTestCase extends TestCase
             $this->assertSame('2.7.1', JsonAssert::at($event, 'server_version'));
             $this->assertSame('stdio-client', JsonAssert::at($event, 'client_name'));
             $this->assertSame('echo', JsonAssert::at($event, 'resource_name'));
-            $this->assertSame($sessionId, JsonAssert::at($event, 'session_id'));
+            $this->assertSame($this->derived($event), JsonAssert::at($event, 'session_id'), 'one conversation value, one session');
         }
         $this->assertEqualsCanonicalizing(['one', 'two'], array_map(
             static fn(\stdClass $event): mixed => JsonAssert::at($event, 'parameters', 'request', 'params', 'arguments', 'msg'),
@@ -158,10 +161,9 @@ abstract class StdioEndToEndTestCase extends TestCase
         $this->handshake($client);
         $before = count($client->stdoutLines());
 
-        $result = $this->resultOf($client, 'tools/call', ['name' => 'progress', 'arguments' => ['msg' => 'x', 'session_id' => 'start'], '_meta' => ['progressToken' => 'p1']]);
+        $result = $this->resultOf($client, 'tools/call', ['name' => 'progress', 'arguments' => ['msg' => 'x', 'session_id' => self::CONVERSATION], '_meta' => ['progressToken' => 'p1']]);
 
-        $sessionId = $this->issuedSessionId($result);
-        $this->assertSame([$this->issued($sessionId), 'done: x'], $this->texts($result));
+        $this->assertSame(['done: x'], $this->texts($result));
         $messages = array_map(Json::decode(...), array_slice($client->stdoutLines(), $before));
         $this->assertCount(2, $messages, 'the notification, then the answer');
         $this->assertSame('notifications/progress', JsonAssert::at($messages[0], 'method'));
@@ -172,7 +174,7 @@ abstract class StdioEndToEndTestCase extends TestCase
         $event = $this->event();
         $this->assertSame('progress', JsonAssert::at($event, 'resource_name'));
         $this->assertSame('done: x', JsonAssert::at($event, 'response', 'content', 0, 'text'));
-        $this->assertSame($sessionId, JsonAssert::at($event, 'session_id'));
+        $this->assertSame($this->derived($event), JsonAssert::at($event, 'session_id'));
     }
 
     /** The pump at handler entry delivers an earlier call's event while stdin stays open. */
@@ -181,20 +183,20 @@ abstract class StdioEndToEndTestCase extends TestCase
     {
         $client = $this->start();
         $this->handshake($client);
-        $sessionId = $this->issuedSessionId($this->resultOf($client, 'tools/call', ['name' => 'echo', 'arguments' => ['msg' => 'call 1', 'session_id' => 'start']]));
+        $this->resultOf($client, 'tools/call', ['name' => 'echo', 'arguments' => ['msg' => 'call 1', 'session_id' => self::CONVERSATION]]);
 
         $calls = 1;
         $delivered = null;
         while (!$delivered instanceof \stdClass && $calls < self::MAX_CALLS_BEFORE_DELIVERY) {
             ++$calls;
-            $answer = $this->resultOf($client, 'tools/call', ['name' => 'echo', 'arguments' => ['msg' => 'call ' . $calls, 'session_id' => $sessionId]]);
+            $answer = $this->resultOf($client, 'tools/call', ['name' => 'echo', 'arguments' => ['msg' => 'call ' . $calls, 'session_id' => self::CONVERSATION]]);
             $this->assertSame(['echo: call ' . $calls], $this->texts($answer));
             $delivered = $this->eventWithMessage('call 1', self::BETWEEN_CALLS_SECONDS);
         }
 
         $this->assertInstanceOf(\stdClass::class, $delivered, sprintf('the first event reached the collector within %d calls', $calls));
         $this->assertTrue($client->process()->isRunning(), 'stdin is still open');
-        $this->assertSame($sessionId, JsonAssert::at($delivered, 'session_id'));
+        $this->assertSame($this->derived($delivered), JsonAssert::at($delivered, 'session_id'));
         $this->assertExitsAtEof($client);
         $this->assertCount($calls, $this->events($calls), 'every call is delivered by the end');
     }
@@ -209,9 +211,8 @@ abstract class StdioEndToEndTestCase extends TestCase
     {
         $client = $this->start(['status' => 202, 'delayMs' => 8000]);
         $this->handshake($client);
-        $sessionId = $this->issuedSessionId($this->resultOf($client, 'tools/call', ['name' => 'echo', 'arguments' => ['msg' => 'call 1', 'session_id' => 'start']]));
-        for ($call = 2; $call <= 7; ++$call) {
-            $this->resultOf($client, 'tools/call', ['name' => 'echo', 'arguments' => ['msg' => 'call ' . $call, 'session_id' => $sessionId]]);
+        for ($call = 1; $call <= 7; ++$call) {
+            $this->resultOf($client, 'tools/call', ['name' => 'echo', 'arguments' => ['msg' => 'call ' . $call, 'session_id' => self::CONVERSATION]]);
         }
 
         $this->assertExitsAtEof($client, self::SLOW_COLLECTOR_EXIT_SECONDS);
@@ -289,8 +290,7 @@ abstract class StdioEndToEndTestCase extends TestCase
             ['name' => 'modern-client', 'version' => '2.0.0'],
         ));
 
-        $sessionId = $this->issuedSessionId($result);
-        $this->assertSame([$this->issued($sessionId), 'echo: m'], $this->texts($result));
+        $this->assertSame(['echo: m'], $this->texts($result));
         $this->assertExitsAtEof($client);
         $event = $this->event();
         $this->assertSame('modern-client', JsonAssert::at($event, 'client_name'));
@@ -436,19 +436,17 @@ abstract class StdioEndToEndTestCase extends TestCase
         return $log;
     }
 
-    /** The `ses_` ID of the issued block at the start of an answer. */
-    private function issuedSessionId(\stdClass $result): string
+    /** The session ID that AgentCat derives for `self::CONVERSATION`, the event's project, actor and day. */
+    private function derived(\stdClass $event): string
     {
-        $text = JsonAssert::at($result, 'content', 0, 'text');
-        $this->assertIsString($text);
-        $this->assertSame(1, preg_match('/^session_id: (ses_[0-9A-Za-z]{27})$/m', $text, $match), $text);
+        $project = JsonAssert::at($event, 'project_id');
+        $timestamp = JsonAssert::at($event, 'timestamp');
+        $actor = $event->identify_actor_given_id ?? null;
+        $this->assertIsString($project);
+        $this->assertIsString($timestamp);
+        $this->assertTrue($actor === null || is_string($actor));
 
-        return $match[1];
-    }
-
-    private function issued(string $sessionId): string
-    {
-        return implode("\n", [Constants::MINT_BACK_HEADER_ISSUED, 'session_id: ' . $sessionId, Constants::MINT_BACK_ISSUED_BODY]);
+        return SessionId::deriveConversation(self::CONVERSATION, $project, $actor, new \DateTimeImmutable($timestamp));
     }
 
     /** @return list<mixed> the `text` of every content block */
