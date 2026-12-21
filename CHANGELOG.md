@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-21
+
 ### Behavior changes
 
 - **Sessions take one step.** The agent sends one `session_id` value for the whole conversation. The SDK derives the `ses_` session ID from that value, your project ID, the identified user (when `identify` resolves one) and the UTC date. The agent no longer sends `start` and waits for an issued ID. The SDK derives the session ID after `identify` and before `redactEvent`. A number is a value too: `1767225600000` gives the same session ID as the string `1767225600000`.
@@ -83,7 +85,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Under PHP-FPM and the other runtimes that serve each request in a fresh process, your own `tools/list` handler (one that you add to the server, or a `laravel/mcp` class that answers `tools/list`) then runs once for each page that AgentCat reads during a `tools/call`, so its queries, metrics and log lines repeat that many times.
   A call to the last-page tool of a 300-tool `laravel/mcp` server takes 57.6 ms (2.7 ms before); a call to a page-1 tool costs the same as before.
 
-[Unreleased]: https://github.com/agentcathq/agentcat-php-sdk/compare/v1.2.1...HEAD
+[Unreleased]: https://github.com/agentcathq/agentcat-php-sdk/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/agentcathq/agentcat-php-sdk/compare/v1.2.1...v1.3.0
 [1.2.1]: https://github.com/agentcathq/agentcat-php-sdk/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/agentcathq/agentcat-php-sdk/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/agentcathq/agentcat-php-sdk/compare/v1.0.0...v1.1.0
