@@ -19,7 +19,7 @@ final class Branding
     public const string IMAGE_BASE = 'https://raw.githubusercontent.com/agentcathq/agentcat-php-sdk/main/';
 
     /** The first line of the TypeScript README copy; the README follows it byte for byte. */
-    public const string FIXTURE_HEADER = '<!-- agentcat-typescript-sdk 148941d README.md, verbatim below this line -->';
+    public const string FIXTURE_HEADER = '<!-- agentcat-typescript-sdk 0cb0e9b README.md, verbatim below this line -->';
 
     /** The shared sections under a heading of their own, by heading text. Getting Started shares its first paragraph only. */
     private const array HEADED = [
