@@ -136,6 +136,47 @@ abstract class CallToolTestCase extends TestCase
         $this->assertSame([['msg' => 'hi']], $strict->calls);
     }
 
+    /**
+     * mcp/sdk validates the tool's own schema, after AgentCat strips the handles: the listed `minLength: 8` never
+     * refuses a call, nor does a handle of another type, before or after tools/list.
+     *
+     * @return iterable<string, array{array<string, mixed>, bool}>
+     */
+    public static function strictHandles(): iterable
+    {
+        $cases = [
+            'session_id "abc"' => ['session_id' => 'abc'],
+            'session_id a number' => ['session_id' => 1767225600000],
+            'session_id "start"' => ['session_id' => 'start'],
+            'session_id ""' => ['session_id' => ''],
+            'no handles' => [],
+            'agent_id and context of other types' => ['session_id' => 'abc', 'agent_id' => 7, 'context' => ['x']],
+        ];
+        foreach ($cases as $name => $handles) {
+            yield $name . ', after tools/list' => [$handles, true];
+            yield $name . ', before tools/list' => [$handles, false];
+        }
+    }
+
+    /** @param array<string, mixed> $handles */
+    #[DataProvider('strictHandles')]
+    #[Group('ac-02-17')]
+    public function testAStrictToolAcceptsEveryHandleValue(array $handles, bool $listed): void
+    {
+        $builder = TrackingFixture::builder();
+        $strict = Tools::strict($builder);
+        $this->fixture->track($builder, new Options(enableAgentTracking: true));
+        $harness = $this->fixture->harness($builder);
+        if ($listed) {
+            $harness->listTools();
+        }
+
+        $answer = $harness->callTool('strict', ['msg' => 'hi', ...$handles]);
+
+        $this->assertFalse(JsonAssert::at(HttpHarness::result($answer), 'isError'));
+        $this->assertSame([['msg' => 'hi']], $strict->calls);
+    }
+
     #[Group('ac-02-18')]
     public function testArgumentsAgentCatDidNotInjectReachTheTool(): void
     {
