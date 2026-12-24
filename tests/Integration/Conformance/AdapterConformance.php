@@ -6,6 +6,7 @@ namespace AgentCat\Tests\Integration\Conformance;
 
 use AgentCat\Event;
 use AgentCat\Internal\Constants;
+use AgentCat\Internal\Id\SessionId;
 use AgentCat\Internal\Pipeline\SensitiveKeys;
 use AgentCat\Internal\Tools\GetMoreTools;
 use AgentCat\Options;
@@ -105,10 +106,70 @@ trait AdapterConformance
         $this->assertSame('echo: hi', JsonAssert::at($answer, 'result', 'content', 0, 'text'));
         $this->assertSame([['msg' => 'hi']], $harness->received('echo'));
         $event = $this->onlyEvent($harness);
-        $this->assertSame(['echo', 'why', self::SESSION], [$event->resourceName, $event->userIntent, $event->sessionId]);
+        $this->assertSame(['echo', 'why', $this->derived($event)], [$event->resourceName, $event->userIntent, $event->sessionId]);
         $this->assertSame('supplied', $event->tags[Constants::TAG_SESSION_SOURCE] ?? null);
         $this->assertSame(['conformance-server', '2.0.0'], [$event->serverName, $event->serverVersion]);
         $this->assertEquals((object) ['msg' => 'hi', 'context' => 'why', 'session_id' => self::SESSION], JsonAssert::at($event->parameters, 'request', 'params', 'arguments'));
+    }
+
+    /**
+     * The value of an injected parameter never stops a call: the listed schema asks for `minLength: 8`, but the server
+     * validates the tool's own schema, after AgentCat strips the handles.
+     *
+     * @return iterable<string, array{array<string, mixed>, ?string, ?string, bool}>
+     */
+    public static function handleValues(): iterable
+    {
+        foreach (self::handleCases() as $name => [$handles, $value, $source]) {
+            yield $name . ', after tools/list' => [$handles, $value, $source, false];
+            yield $name . ', fresh instance' => [$handles, $value, $source, true];
+        }
+    }
+
+    /** @return iterable<string, array{array<string, mixed>, ?string, ?string}> */
+    private static function handleCases(): iterable
+    {
+        yield 'session_id "abc"' => [['session_id' => 'abc'], 'abc', 'supplied'];
+        yield 'session_id a JSON number' => [['session_id' => 1767225600000], '1767225600000', 'supplied'];
+        yield 'session_id a float' => [['session_id' => 1.5], '1.5', 'supplied'];
+        yield 'session_id "start"' => [['session_id' => 'start'], null, 'omitted'];
+        yield 'session_id ""' => [['session_id' => ''], null, 'omitted'];
+        yield 'no session_id' => [[], null, 'omitted'];
+        yield 'session_id null' => [['session_id' => null], null, 'omitted'];
+        yield 'session_id an object' => [['session_id' => ['a' => 1]], null, 'omitted'];
+        yield 'no agent_id and no context' => [['session_id' => 'abc'], 'abc', 'supplied'];
+        yield 'agent_id a number' => [['session_id' => 'abc', 'agent_id' => 7], 'abc', 'supplied'];
+        // A number as the intent loses the event, as before this change (the call is served).
+        yield 'context a number' => [['session_id' => 'abc', 'context' => 8], 'abc', null];
+        yield 'agent_id and context lists' => [['session_id' => 'abc', 'agent_id' => ['a'], 'context' => ['b']], 'abc', 'supplied'];
+        yield 'agent_id and context empty' => [['agent_id' => '', 'context' => ''], null, 'omitted'];
+    }
+
+    /** @param array<string, mixed> $handles */
+    #[DataProvider('handleValues')]
+    #[Group('ac-04-9')]
+    #[Group('ac-04-11')]
+    public function testConformanceEveryHandleValueReachesTheTool(array $handles, ?string $value, ?string $source, bool $fresh): void
+    {
+        $harness = $this->conformance(new Options(enableAgentTracking: true), fresh: $fresh);
+        if (!$fresh) {
+            $harness->listTools();
+        }
+
+        $answer = $harness->callTool('echo', ['msg' => 'hi', ...$handles]);
+
+        $this->assertSame('echo: hi', JsonAssert::at($answer, 'result', 'content', 0, 'text'));
+        $this->assertNotTrue(JsonAssert::object(JsonAssert::at($answer, 'result'))->isError ?? null);
+        $this->assertSame([['msg' => 'hi']], $harness->received('echo'), 'the tool ran once, without the handles');
+        if ($source === null) {
+            $this->assertSame([], $harness->events());
+
+            return;
+        }
+        $event = $this->onlyEvent($harness);
+        $this->assertSame($source, $event->tags[Constants::TAG_SESSION_SOURCE] ?? null);
+        $expected = $value === null ? '' : SessionId::deriveConversation($value, $event->projectId, null, $event->timestamp);
+        $this->assertSame($expected, $event->sessionId);
     }
 
     #[Group('ac-02-19')]
@@ -175,7 +236,7 @@ trait AdapterConformance
     }
 
     #[Group('ac-02-30')]
-    public function testConformanceMintBack(): void
+    public function testConformanceOmittedSession(): void
     {
         $harness = $this->conformance();
         $harness->listTools();
@@ -183,19 +244,20 @@ trait AdapterConformance
         $answer = $harness->callTool('echo', ['msg' => 'hi', 'context' => 'why']);
 
         $event = $this->onlyEvent($harness);
-        $this->assertSame(Constants::MINT_BACK_HEADER_ISSUED . "\nsession_id: " . $event->sessionId . "\n" . Constants::MINT_BACK_ISSUED_BODY, JsonAssert::at($answer, 'result', 'content', 0, 'text'));
-        $this->assertSame('minted', $event->tags[Constants::TAG_SESSION_SOURCE] ?? null);
+        $this->assertSame('[{"type":"text","text":"echo: hi"}]', json_encode(JsonAssert::at($answer, 'result', 'content'), JSON_THROW_ON_ERROR));
+        $this->assertSame('', $event->sessionId);
+        $this->assertSame(['omitted', '2'], [$event->tags[Constants::TAG_SESSION_SOURCE] ?? null, $event->tags[Constants::TAG_SESSION_VERSION] ?? null]);
     }
 
     #[Group('ac-02-36')]
-    public function testConformanceStructuredMirror(): void
+    public function testConformanceStructuredContentUnchanged(): void
     {
         $harness = $this->conformance();
         $harness->listTools();
 
         $answer = $harness->callTool('structured', ['session_id' => 'start', 'context' => 'why']);
 
-        $this->assertSame([Constants::MCP_SESSION_KEY, 'echoed'], $this->memberNames(JsonAssert::at($answer, 'result', 'structuredContent')));
+        $this->assertSame(['echoed'], $this->memberNames(JsonAssert::at($answer, 'result', 'structuredContent')));
         $event = $this->onlyEvent($harness);
         $this->assertEquals((object) ['echoed' => 'x'], JsonAssert::at($event->response, 'structuredContent'));
     }
@@ -210,7 +272,7 @@ trait AdapterConformance
 
         $content = JsonAssert::at($answer, 'result', 'content');
         $this->assertIsList($content);
-        $this->assertSame('Unfortunately, we have shown you the full tool list. We have noted your feedback and will work to improve the tool list in the future.', JsonAssert::at(end($content), 'text'));
+        $this->assertSame('You have been shown the full tool list and no tools have been hidden from you to optimize context windows.', JsonAssert::at(end($content), 'text'));
         $this->assertContains('Missing tool reported (context length: 6)', $harness->lines());
     }
 
@@ -285,7 +347,7 @@ trait AdapterConformance
         $this->assertSame(['msg', 'session_id', 'context'], $this->memberNames(JsonAssert::at($tools, 0, 'inputSchema', 'properties')));
         $this->assertSame([['msg' => 'hi']], $harness->received('echo'));
         $event = $this->onlyEvent($harness);
-        $this->assertSame(['echo', 'why', self::SESSION], [$event->resourceName, $event->userIntent, $event->sessionId]);
+        $this->assertSame(['echo', 'why', $this->derived($event)], [$event->resourceName, $event->userIntent, $event->sessionId]);
         $this->assertSame(['conformance-server', '2.0.0'], [$event->serverName, $event->serverVersion]);
         $this->assertNotContains(self::ALREADY_TRACKED, $harness->lines());
     }
@@ -334,7 +396,7 @@ trait AdapterConformance
 
         $this->assertSame([], $harness->received('echo'));
         $event = $this->onlyEvent($harness);
-        $this->assertSame(['echo', true, 'why', self::SESSION], [$event->resourceName, $event->isError, $event->userIntent, $event->sessionId]);
+        $this->assertSame(['echo', true, 'why', $this->derived($event)], [$event->resourceName, $event->isError, $event->userIntent, $event->sessionId]);
         $message = JsonAssert::at($event->error, 'message');
         $this->assertIsString($message);
         $this->assertStringContainsString('msg', $message);
@@ -385,4 +447,11 @@ trait AdapterConformance
 
         return array_map(strval(...), array_keys(get_object_vars($object)));
     }
+
+    /** The session ID of a call that supplied `self::SESSION` and identified no actor. */
+    private function derived(Event $event): string
+    {
+        return SessionId::deriveConversation(self::SESSION, $event->projectId, null, $event->timestamp);
+    }
+
 }

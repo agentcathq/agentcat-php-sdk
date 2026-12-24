@@ -48,16 +48,6 @@ interface CallSeam
     public function observe(mixed $result): Observed;
 
     /**
-     * The result with its tool-result tree replaced by a decorated one. Returns a new result and never changes
-     * `$result` in place: when publishing fails after `replace()`, the interceptor returns `$result` untouched.
-     *
-     * @param TResult $result
-     *
-     * @return TResult
-     */
-    public function replace(mixed $result, \stdClass $tree): mixed;
-
-    /**
      * A successful answer with this tool-result tree, given without running the library's handler.
      *
      * @return TResult

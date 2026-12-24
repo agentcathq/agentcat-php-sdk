@@ -38,8 +38,8 @@ final class LongLivedScenariosTest extends RuntimeTestCase
     private string $scenario = '';
 
     /**
-     * 22. The session of the transport stays one across the calls, and the AgentCat session that the first call mints
-     * and the second supplies is the same on both events; the transport's session never becomes it. The registries
+     * 22. The session of the transport stays one across the calls, and one conversation value gives the same AgentCat
+     * session on both events; the transport's session never becomes it. The registries
      * that the listing built serve both calls: no call rebuilds them, as one long-lived instance serves them all.
      */
     #[Group('ac-02-53')]
@@ -52,19 +52,16 @@ final class LongLivedScenariosTest extends RuntimeTestCase
         $this->assertIsString($httpSessionId);
         $this->assertNotSame('', $httpSessionId);
         $client->listTools();
-        $sessionId = $this->issuedSessionId($client->call('echo', ['msg' => 'one', 'context' => 'session continuity 1', 'session_id' => 'start']));
+        foreach (['one', 'two'] as $msg) {
+            $this->assertUntouched($client->call('echo', ['msg' => $msg, 'context' => 'session continuity ' . $msg, 'session_id' => 'conv-stateful']), $msg);
+        }
 
-        $second = $client->call('echo', ['msg' => 'two', 'context' => 'session continuity 2', 'session_id' => $sessionId]);
-
-        $this->assertNull($this->mintBack($second));
         $this->assertSame($httpSessionId, $client->sessionId(), 'one Mcp-Session-Id for every request');
-        [$one, $two] = $this->twoEvents();
-        foreach ([$one, $two] as $event) {
-            $this->assertSame($sessionId, JsonAssert::at($event, 'session_id'));
+        foreach ($this->twoEvents() as $event) {
+            $this->assertSame($this->derived($event, 'conv-stateful'), JsonAssert::at($event, 'session_id'));
+            $this->assertSame('supplied', $this->tag($event, Constants::TAG_SESSION_SOURCE));
             $this->assertSame($httpSessionId, JsonAssert::at($event, 'parameters', 'extra', 'sessionId'), 'the transport session stays in parameters.extra');
         }
-        $this->assertSame('minted', $this->tag($one, Constants::TAG_SESSION_SOURCE));
-        $this->assertSame('supplied', $this->tag($two, Constants::TAG_SESSION_SOURCE));
         $this->assertStringNotContainsString(self::REBUILT, $this->outFile('agentcat.log'), 'one instance listed and served the calls');
     }
 

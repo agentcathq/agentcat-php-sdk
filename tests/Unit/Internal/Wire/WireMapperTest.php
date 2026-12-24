@@ -74,7 +74,7 @@ final class WireMapperTest extends TestCase
             sessionId: 'ses_1',
             projectId: 'proj_1',
             eventType: Constants::TOOLS_CALL_EVENT_TYPE,
-            tags: ['agentcat_session_id_source' => 'minted'],
+            tags: ['agentcat_session_id_source' => 'supplied'],
         );
         (new SessionInfo('weather-server', '1.2.0', 'claude-code', '2.1.220'))->stamp($event);
         $body = $this->body($event);
@@ -86,7 +86,7 @@ final class WireMapperTest extends TestCase
         $this->assertSame('1.2.0', $body->server_version);
         $this->assertSame('claude-code', $body->client_name);
         $this->assertSame('2.1.220', $body->client_version);
-        $this->assertEquals((object) ['agentcat_session_id_source' => 'minted'], $body->tags);
+        $this->assertEquals((object) ['agentcat_session_id_source' => 'supplied'], $body->tags);
         $this->assertFalse(property_exists($body, 'ip_address'));
         $this->assertFalse(property_exists($body, 'event_id'));
     }
@@ -202,7 +202,7 @@ final class WireMapperTest extends TestCase
     #[Group('ac-07-21')]
     public function testTagOrderIsCustomerFirst(): void
     {
-        $tags = HandleTags::merge(['env' => 'x'], ['agentcat_session_id_source' => 'minted']);
+        $tags = HandleTags::merge(['env' => 'x'], ['agentcat_session_id_source' => 'supplied']);
 
         $this->assertSame(['env', 'agentcat_session_id_source'], array_keys(get_object_vars($this->objectAt($this->body(new Event(projectId: 'p', tags: $tags)), 'tags'))));
     }

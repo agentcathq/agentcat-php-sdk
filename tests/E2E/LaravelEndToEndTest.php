@@ -105,7 +105,7 @@ final class LaravelEndToEndTest extends TestCase
         $answer = $this->callOverHttp(['X-E2E-Collector' => $scenario, 'X-AgentCat-Health-Run' => 'L']);
 
         $this->assertSame(200, $answer['status']);
-        $this->assertSame('echo: hi', JsonAssert::at($this->answerResult($answer), 'content', 1, 'text'));
+        $this->assertSame('echo: hi', JsonAssert::at($this->answerResult($answer), 'content', 0, 'text'));
         $body = $this->event($scenario); // the shutdown function delivers within the 5 s budget (per-request SAPI)
         $this->assertSame(['conformance-server', 'e2e-client', 'L'], [JsonAssert::at($body, 'server_name'), JsonAssert::at($body, 'client_name'), JsonAssert::at($body, 'parameters', 'extra', 'requestInfo', 'headers', 'x-agentcat-health-run')]);
         $this->assertStringContainsString('AgentCat setup started | project ' . self::PROJECT_ID . ' | sdk laravel-mcp/server', $this->agentCatLog(self::$httpHome)); // D60
@@ -130,7 +130,7 @@ final class LaravelEndToEndTest extends TestCase
 
         $this->assertLessThan(SleepingIdentify::SECONDS - 1.0, $answer['receivedAt'] - $sentAt, 'the answer arrived before the hook woke up');
         $this->assertSame((string) strlen($answer['body']), $answer['headers']['content-length'] ?? null);
-        $this->assertSame('echo: hi', JsonAssert::at($this->answerResult($answer), 'content', 1, 'text'));
+        $this->assertSame('echo: hi', JsonAssert::at($this->answerResult($answer), 'content', 0, 'text'));
         $event = $this->event($scenario, self::SLEEPING_HOOK_DEADLINE_SECONDS);
         $this->assertSame('e2e-user', JsonAssert::at($event, 'identify_actor_given_id'));
         $this->assertGreaterThan($answer['receivedAt'], $this->hookWokeAt(), 'identify ran after the client had its answer');
@@ -152,7 +152,7 @@ final class LaravelEndToEndTest extends TestCase
         $this->assertStringStartsWith('text/event-stream', $answer['headers']['content-type'] ?? '');
         $this->assertArrayNotHasKey('content-length', $answer['headers']);
         $this->assertSame(3, substr_count($answer['body'], 'data: '), 'two notifications, then the result');
-        $this->assertSame('done', JsonAssert::at($this->answerResult($answer), 'content', 1, 'text'));
+        $this->assertSame('done', JsonAssert::at($this->answerResult($answer), 'content', 0, 'text'));
         $this->assertSame('stream', JsonAssert::at($this->event($scenario), 'resource_name'));
     }
 
@@ -178,7 +178,7 @@ final class LaravelEndToEndTest extends TestCase
         $this->assertSame((string) strlen($sized['body']), $sized['headers']['content-length'] ?? null, 'an answer without stray output gets its length');
         $this->assertSame(200, $answer['status']);
         $this->assertStringStartsWith("\n{", $answer['body']);
-        $this->assertSame('echo: hi', JsonAssert::at($this->answerResult($answer), 'content', 1, 'text')); // the whole JSON decodes
+        $this->assertSame('echo: hi', JsonAssert::at($this->answerResult($answer), 'content', 0, 'text')); // the whole JSON decodes
         $this->assertArrayNotHasKey('content-length', $answer['headers']);
         $this->assertSame('echo', JsonAssert::at($this->event($scenario), 'resource_name'));
     }
@@ -336,7 +336,7 @@ final class LaravelEndToEndTest extends TestCase
     {
         $this->initialize($server);
         $server->send(['jsonrpc' => '2.0', 'id' => 2, 'method' => 'tools/call', 'params' => ['name' => 'echo', 'arguments' => ['msg' => 'hi', 'session_id' => 'start']]]);
-        $this->assertSame('echo: hi', JsonAssert::at(HttpHarness::result($server->receive(2)), 'content', 1, 'text'));
+        $this->assertSame('echo: hi', JsonAssert::at(HttpHarness::result($server->receive(2)), 'content', 0, 'text'));
     }
 
     /**

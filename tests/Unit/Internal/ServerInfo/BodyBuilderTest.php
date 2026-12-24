@@ -49,7 +49,7 @@ final class BodyBuilderTest extends TestCase
         $this->assertSame('Beta Tool', JsonAssert::at($beta, 'title'));
         $this->assertTrue(JsonAssert::at($beta, 'annotations', 'readOnlyHint'));
         $this->assertSame(['n', 'session_id', 'context'], JsonAssert::keys(JsonAssert::at($beta, 'inputSchema', 'properties')));
-        $this->assertSame(['sum', 'mcp_session'], JsonAssert::keys(JsonAssert::at($beta, 'outputSchema', 'properties')));
+        $this->assertSame(['sum'], JsonAssert::keys(JsonAssert::at($beta, 'outputSchema', 'properties')));
         $this->assertCount(2, JsonAssert::list(JsonAssert::at($json, 'features', 'resources')));
         $this->assertCount(1, JsonAssert::list(JsonAssert::at($json, 'features', 'resourceTemplates')));
         $this->assertCount(2, JsonAssert::list(JsonAssert::at($json, 'features', 'prompts')));

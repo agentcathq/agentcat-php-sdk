@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace AgentCat\Internal\Engine;
 
 use AgentCat\Event;
-use AgentCat\Internal\Handles\HandleResolution;
 
 /**
  * The state of one traced `tools/call`, from setup to publish.
@@ -23,7 +22,6 @@ final readonly class TracedCall
     public function __construct(
         public TrackedServer $server,
         public Event $event,
-        public HandleResolution $resolution,
         public CallContext $context,
         public array $pending,
         public \DateTimeImmutable $start,

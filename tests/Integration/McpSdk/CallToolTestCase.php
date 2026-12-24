@@ -7,6 +7,7 @@ namespace AgentCat\Tests\Integration\McpSdk;
 use AgentCat\Event;
 use AgentCat\Identity;
 use AgentCat\Internal\Constants;
+use AgentCat\Internal\Id\SessionId;
 use AgentCat\Internal\Logging\Log;
 use AgentCat\Internal\Tools\GetMoreTools;
 use AgentCat\Options;
@@ -45,7 +46,7 @@ abstract class CallToolTestCase extends TestCase
     /** Where the tests hand the server to AgentCat (D76). */
     abstract protected static function entry(): Entry;
 
-    private const string SESSION = 'ses_bbbbbbbbbbbbbbbbbbbbbbbbbbb';
+    private const string SESSION = 'fix-login-bug';
 
     private const string REBUILT = 'Rebuilt injection registries on demand (tools/call before tools/list on this instance)';
 
@@ -111,7 +112,7 @@ abstract class CallToolTestCase extends TestCase
             $this->json(JsonAssert::at($event->parameters, 'request')),
         );
         $this->assertSame('why', $event->userIntent);
-        $this->assertSame(self::SESSION, $event->sessionId);
+        $this->assertSame(SessionId::deriveConversation(self::SESSION, TrackingFixture::PROJECT, null, $event->timestamp), $event->sessionId);
         $this->assertSame('supplied', $this->tag($event, Constants::TAG_SESSION_SOURCE));
         $this->assertSame(['harness-server', '1.2.3'], [$event->serverName, $event->serverVersion]);
         $this->assertSame(['harness-client', '1.0.0'], [$event->clientName, $event->clientVersion]);
@@ -130,6 +131,47 @@ abstract class CallToolTestCase extends TestCase
         $harness->listTools();
 
         $answer = $harness->callTool('strict', ['msg' => 'hi', 'context' => 'why', 'session_id' => self::SESSION, 'agent_id' => 'a1']);
+
+        $this->assertFalse(JsonAssert::at(HttpHarness::result($answer), 'isError'));
+        $this->assertSame([['msg' => 'hi']], $strict->calls);
+    }
+
+    /**
+     * mcp/sdk validates the tool's own schema, after AgentCat strips the handles: the listed `minLength: 8` never
+     * refuses a call, nor does a handle of another type, before or after tools/list.
+     *
+     * @return iterable<string, array{array<string, mixed>, bool}>
+     */
+    public static function strictHandles(): iterable
+    {
+        $cases = [
+            'session_id "abc"' => ['session_id' => 'abc'],
+            'session_id a number' => ['session_id' => 1767225600000],
+            'session_id "start"' => ['session_id' => 'start'],
+            'session_id ""' => ['session_id' => ''],
+            'no handles' => [],
+            'agent_id and context of other types' => ['session_id' => 'abc', 'agent_id' => 7, 'context' => ['x']],
+        ];
+        foreach ($cases as $name => $handles) {
+            yield $name . ', after tools/list' => [$handles, true];
+            yield $name . ', before tools/list' => [$handles, false];
+        }
+    }
+
+    /** @param array<string, mixed> $handles */
+    #[DataProvider('strictHandles')]
+    #[Group('ac-02-17')]
+    public function testAStrictToolAcceptsEveryHandleValue(array $handles, bool $listed): void
+    {
+        $builder = TrackingFixture::builder();
+        $strict = Tools::strict($builder);
+        $this->fixture->track($builder, new Options(enableAgentTracking: true));
+        $harness = $this->fixture->harness($builder);
+        if ($listed) {
+            $harness->listTools();
+        }
+
+        $answer = $harness->callTool('strict', ['msg' => 'hi', ...$handles]);
 
         $this->assertFalse(JsonAssert::at(HttpHarness::result($answer), 'isError'));
         $this->assertSame([['msg' => 'hi']], $strict->calls);
@@ -283,7 +325,7 @@ abstract class CallToolTestCase extends TestCase
 
         $this->assertSame(2, $list->calls); // page 1, then page "again", whose cursor was already followed
         $this->assertSame([['msg' => 'hi']], $echo->calls); // no page names echo: the heuristic strip
-        $this->assertSame('echo: hi', JsonAssert::at(HttpHarness::result($answer), 'content', 1, 'text'));
+        $this->assertSame('echo: hi', JsonAssert::at(HttpHarness::result($answer), 'content', 0, 'text'));
         $this->assertSame([self::REBUILT], $this->fixture->lines());
     }
 
@@ -360,12 +402,12 @@ abstract class CallToolTestCase extends TestCase
     }
 
     /**
-     * D66 (B10 fixed): a server that never listed rebuilds up to the page that names the tool, so a page-2 tool with an
-     * `outputSchema` is in the output registry and gets the `mcp_session` mirror. Page 1 alone would leave it out.
+     * D66 (B10 fixed): a server that never listed rebuilds up to the page that names the tool. A page-2 tool with an
+     * `outputSchema` gets its exact strip, and its structured output goes back as the tool gave it.
      */
     #[Group('ac-02-36')]
     #[Group('ac-02-20')]
-    public function testAPageTwoToolWithAnOutputSchemaGetsTheSessionMirror(): void
+    public function testAPageTwoToolWithAnOutputSchemaKeepsItsStructuredOutput(): void
     {
         $builder = TrackingFixture::builder();
         foreach (range(1, 50) as $i) {
@@ -375,17 +417,15 @@ abstract class CallToolTestCase extends TestCase
         $this->fixture->track($builder);
         $harness = $this->fixture->harness($builder);
 
-        $result = HttpHarness::result($harness->callTool('structured', ['session_id' => 'start']));
+        $result = HttpHarness::result($harness->callTool('structured', ['session_id' => self::SESSION]));
 
-        $structured = JsonAssert::at($result, 'structuredContent');
-        $this->assertSame([Constants::MCP_SESSION_KEY, 'echoed'], $this->keys($structured));
-        $this->assertSame('issued', JsonAssert::at($structured, Constants::MCP_SESSION_KEY, 'status'));
+        $this->assertSame('{"echoed":"x"}', $this->json(JsonAssert::at($result, 'structuredContent')));
         $this->assertSame($this->lines([self::REBUILT]), $this->fixture->lines());
     }
 
     /**
      * D66 (B10 fixed): on a long-running server a page listed again replaces only its own entries. After page 1, page 2
-     * and page 1 again, the tools of page 2 keep their entry, their own `session_id` and their mirror, with no rebuild.
+     * and page 1 again, the tools of page 2 keep their entry and their own `session_id`, with no rebuild.
      */
     #[Group('ac-02-8')]
     #[Group('ac-02-19')]
@@ -411,7 +451,7 @@ abstract class CallToolTestCase extends TestCase
 
         $this->assertSame([['session_id' => 'mine', 'agent_id' => 'a1']], $own->calls, 'agent tracking is off: agent_id is not ours');
         $this->assertSame('foreign', $this->tag($this->fixture->event(0, 2), Constants::TAG_SESSION_SOURCE));
-        $this->assertSame([Constants::MCP_SESSION_KEY, 'echoed'], $this->keys(JsonAssert::at($result, 'structuredContent')));
+        $this->assertSame(['echoed'], $this->keys(JsonAssert::at($result, 'structuredContent')));
         $this->assertSame([ListingLines::ownSessionId('own')], $this->fixture->lines(), 'no rebuild');
     }
 
@@ -427,7 +467,9 @@ abstract class CallToolTestCase extends TestCase
     #[DataProvider('sessionlessArguments')]
     #[Group('ac-02-30')]
     #[Group('ac-04-35')]
-    public function testANewSessionIsIssuedInTheFirstContentBlock(array $arguments): void
+    #[Group('ac-04-9')]
+    #[Group('ac-04-10')]
+    public function testWithoutAConversationValueTheEventHasNoSessionAndTheResultIsUnchanged(array $arguments): void
     {
         $builder = TrackingFixture::builder();
         $echo = Tools::echo($builder);
@@ -438,76 +480,64 @@ abstract class CallToolTestCase extends TestCase
         $result = HttpHarness::result($harness->callTool('echo', $arguments));
 
         $event = $this->fixture->event();
-        $this->assertMatchesRegularExpression('/\Ases_[0-9A-Za-z]{27}\z/', $event->sessionId);
-        $this->assertSame([$this->issued($event->sessionId), 'echo: hi'], $this->texts($result));
-        $this->assertSame('minted', $this->tag($event, Constants::TAG_SESSION_SOURCE));
+        $this->assertSame('', $event->sessionId);
+        $this->assertSame(['echo: hi'], $this->texts($result));
+        $this->assertSame('omitted', $this->tag($event, Constants::TAG_SESSION_SOURCE));
+        $this->assertSame('2', $this->tag($event, Constants::TAG_SESSION_VERSION));
+        $this->assertNull($this->tag($event, Constants::TAG_SESSION_KEY));
         $this->assertSame([['msg' => 'hi']], $echo->calls);
     }
 
     #[Group('ac-02-31')]
     #[Group('ac-04-37')]
-    public function testAnUnrecognizedSessionIsReportedInTheFirstContentBlock(): void
+    #[Group('ac-04-11')]
+    #[Group('ac-04-50')]
+    public function testAConversationValueIsHashedIntoTheSession(): void
     {
         $builder = TrackingFixture::builder();
-        Tools::echo($builder);
+        $echo = Tools::echo($builder);
         $this->fixture->track($builder);
         $harness = $this->fixture->harness($builder);
         $harness->listTools();
 
-        $result = HttpHarness::result($harness->callTool('echo', ['msg' => 'hi', 'session_id' => 'not-a-real-id']));
+        $result = HttpHarness::result($harness->callTool('echo', ['msg' => 'hi', 'session_id' => ' ' . self::SESSION . ' ']));
+        $harness->callTool('echo', ['msg' => 'hi', 'session_id' => self::SESSION]);
 
-        $this->assertSame([Constants::MINT_BACK_HEADER_UNRECOGNIZED . "\n" . Constants::MINT_BACK_UNRECOGNIZED_BODY, 'echo: hi'], $this->texts($result));
-        $event = $this->fixture->event();
-        $this->assertSame('', $event->sessionId);
-        $this->assertSame('invalid', $this->tag($event, Constants::TAG_SESSION_SOURCE));
+        $this->assertSame(['echo: hi'], $this->texts($result));
+        $this->assertSame([['msg' => 'hi'], ['msg' => 'hi']], $echo->calls);
+        $first = $this->fixture->event(0, 2);
+        $this->assertSame(SessionId::deriveConversation(self::SESSION, TrackingFixture::PROJECT, null, $first->timestamp), $first->sessionId);
+        $this->assertSame($first->sessionId, $this->fixture->event(1, 2)->sessionId, 'the same value is the same session');
+        $this->assertSame('supplied', $this->tag($first, Constants::TAG_SESSION_SOURCE));
+        $this->assertSame('2', $this->tag($first, Constants::TAG_SESSION_VERSION));
+        $this->assertSame(self::SESSION, $this->tag($first, Constants::TAG_SESSION_KEY));
+        $this->assertSame(' ' . self::SESSION . ' ', JsonAssert::at($first->parameters, 'request', 'params', 'arguments', 'session_id'), 'the event records the raw request');
     }
 
     #[Group('ac-02-36')]
+    #[Group('ac-02-37')]
     #[Group('ac-02-38')]
     #[Group('ac-04-39')]
-    public function testStructuredOutputStartsWithTheIssuedSession(): void
-    {
-        $builder = TrackingFixture::builder();
-        Tools::structured($builder);
-        $this->fixture->track($builder);
-        $harness = $this->fixture->harness($builder);
-        $harness->listTools();
-
-        $result = HttpHarness::result($harness->callTool('structured', ['session_id' => 'start']));
-
-        $event = $this->fixture->event();
-        $structured = JsonAssert::at($result, 'structuredContent');
-        $this->assertSame([Constants::MCP_SESSION_KEY, 'echoed'], $this->keys($structured));
-        $this->assertSame(
-            $this->json(['session_id' => $event->sessionId, 'status' => 'issued']),
-            $this->json(JsonAssert::at($structured, Constants::MCP_SESSION_KEY)),
-        );
-        $this->assertSame('{"echoed":"x"}', $this->json(JsonAssert::at($event->response, 'structuredContent')), 'the mirror is wire-only');
-    }
-
-    #[Group('ac-02-37')]
-    #[Group('ac-04-39')]
-    public function testStructuredOutputEchoesTheAgentAndTheActiveSession(): void
+    public function testStructuredOutputIsReturnedUnchanged(): void
     {
         $builder = TrackingFixture::builder();
         Tools::structured($builder);
         $this->fixture->track($builder, new Options(enableAgentTracking: true));
         $harness = $this->fixture->harness($builder);
-        $harness->listTools();
+        $listed = JsonAssert::at($harness->listTools(), 'tools', 0);
 
         $result = HttpHarness::result($harness->callTool('structured', ['session_id' => self::SESSION, 'agent_id' => 'a1']));
 
-        $this->assertSame(
-            $this->json(['session_id' => self::SESSION, 'agent_id' => 'a1', 'status' => 'active']),
-            $this->json(JsonAssert::at($result, 'structuredContent', Constants::MCP_SESSION_KEY)),
-        );
-        $this->assertSame(['x'], $this->texts($result), 'a supplied session announces nothing');
-        $this->assertSame('a1', $this->tag($this->fixture->event(), Constants::TAG_AGENT_ID));
+        $this->assertSame(['echoed'], $this->keys(JsonAssert::at($listed, 'outputSchema', 'properties')), 'no mcp_session in the output schema');
+        $this->assertSame('{"echoed":"x"}', $this->json(JsonAssert::at($result, 'structuredContent')));
+        $this->assertSame(['x'], $this->texts($result));
+        $event = $this->fixture->event();
+        $this->assertSame('{"echoed":"x"}', $this->json(JsonAssert::at($event->response, 'structuredContent')));
+        $this->assertSame('a1', $this->tag($event, Constants::TAG_AGENT_ID));
     }
 
     /**
-     * mcp/sdk cannot tell `{}` from `[]`, so an empty structuredContent is an empty object to the mirror and to the
-     * event. On 0.9.0 and main, mcp/sdk itself rejects `[]` against an object outputSchema first.
+     * mcp/sdk cannot tell `{}` from `[]`, so an empty structuredContent is an empty object to the event. On 0.9.0 and main, mcp/sdk itself rejects `[]` against an object outputSchema first.
      */
     public function testAnEmptyStructuredContentCountsAsAnEmptyObject(): void
     {
@@ -523,17 +553,14 @@ abstract class CallToolTestCase extends TestCase
         if (McpSdkVersion::hasModernEra()) {
             $this->assertTrue(JsonAssert::at($result, 'isError'));
             $texts = $this->texts($result);
-            $this->assertCount(2, $texts);
-            $this->assertSame($this->issued($event->sessionId), $texts[0]);
-            $this->assertIsString($texts[1]);
-            $this->assertStringStartsWith("Invalid structured output for tool 'structured'", $texts[1]);
+            $this->assertCount(1, $texts);
+            $this->assertIsString($texts[0]);
+            $this->assertStringStartsWith("Invalid structured output for tool 'structured'", $texts[0]);
             $this->assertObjectNotHasProperty('structuredContent', $result);
             $this->assertTrue($event->isError);
 
             return;
         }
-        $structured = JsonAssert::at($result, 'structuredContent');
-        $this->assertSame([Constants::MCP_SESSION_KEY], $this->keys($structured));
         $this->assertSame('{}', $this->json(JsonAssert::at($event->response, 'structuredContent')));
         $this->assertNull($event->isError);
     }
@@ -554,7 +581,7 @@ abstract class CallToolTestCase extends TestCase
         $result = HttpHarness::result($harness->callTool(GetMoreTools::NAME, ['context' => 'need X']));
 
         $event = $this->fixture->event();
-        $this->assertSame([$this->issued($event->sessionId), $this->cannedText()], $this->texts($result));
+        $this->assertSame([$this->cannedText()], $this->texts($result));
         $this->assertSame(0, $customer->calls, 'no customer code runs');
         $this->assertSame(GetMoreTools::NAME, $event->resourceName);
         $this->assertSame('need X', $event->userIntent);
@@ -613,7 +640,7 @@ abstract class CallToolTestCase extends TestCase
         $this->assertSame(['echo: hi'], $this->texts(HttpHarness::result($answer)));
         $event = $this->fixture->event();
         $this->assertSame('why', $event->userIntent);
-        $this->assertSame([Constants::TAG_SESSION_SOURCE => 'supplied'], $event->tags);
+        $this->assertSame([Constants::TAG_SESSION_SOURCE => 'supplied', Constants::TAG_SESSION_VERSION => '2', Constants::TAG_SESSION_KEY => self::SESSION], $event->tags);
     }
 
     /** Integer-like keys and nested empty objects reach the tool as mcp/sdk decodes them. */
@@ -789,10 +816,10 @@ abstract class CallToolTestCase extends TestCase
 
         $first = $this->fixture->event(0, of: 2);
         $second = $this->fixture->event(1, of: 2);
-        $this->assertSame(['a1', 'minted', 'u1'], [$this->tag($first, Constants::TAG_AGENT_ID), $this->tag($first, Constants::TAG_SESSION_SOURCE), $first->identifyActorGivenId]);
+        $this->assertSame(['a1', 'omitted', 'u1'], [$this->tag($first, Constants::TAG_AGENT_ID), $this->tag($first, Constants::TAG_SESSION_SOURCE), $first->identifyActorGivenId]);
         $this->assertSame(['a2', 'supplied', 'u2'], [$this->tag($second, Constants::TAG_AGENT_ID), $this->tag($second, Constants::TAG_SESSION_SOURCE), $second->identifyActorGivenId]);
-        $this->assertNotSame(self::SESSION, $first->sessionId);
-        $this->assertSame(self::SESSION, $second->sessionId);
+        $this->assertSame('', $first->sessionId);
+        $this->assertSame(SessionId::deriveConversation(self::SESSION, TrackingFixture::PROJECT, 'u2', $second->timestamp), $second->sessionId, 'the identified actor is part of the hash');
     }
 
     public function testACallStartsTheDeliveryOfTheEventBeforeIt(): void
@@ -846,11 +873,6 @@ abstract class CallToolTestCase extends TestCase
     private function tag(Event $event, string $key): ?string
     {
         return $event->tags[$key] ?? null;
-    }
-
-    private function issued(string $sessionId): string
-    {
-        return implode("\n", [Constants::MINT_BACK_HEADER_ISSUED, 'session_id: ' . $sessionId, Constants::MINT_BACK_ISSUED_BODY]);
     }
 
     private function cannedText(): string

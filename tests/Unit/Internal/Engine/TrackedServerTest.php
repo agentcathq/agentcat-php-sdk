@@ -11,6 +11,7 @@ use AgentCat\Internal\Engine\Publisher;
 use AgentCat\Internal\Engine\TrackedServer;
 use AgentCat\Options;
 use AgentCat\Tests\Support\RecordingTransport;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 
 final class TrackedServerTest extends TestCase
@@ -42,27 +43,30 @@ final class TrackedServerTest extends TestCase
         $this->assertTrue($hooked->injectionConfig()->hookMode);
     }
 
-    public function testMirrorAllowedAndAdopt(): void
+    public function testAdoptMergesEachPage(): void
     {
         $server = new TrackedServer('p', new Options(), static fn(): array => [null, null], $this->publisher());
-        $this->assertTrue($server->mirrorAllowed('a'));
+        $this->assertNull($server->registry);
 
-        $server->adopt(new InjectedList([], ['a' => [], 'b' => []], ['b']));
-
-        $this->assertFalse($server->mirrorAllowed('a'));
-        $this->assertTrue($server->mirrorAllowed('b'));
+        $server->adopt(new InjectedList([], ['a' => [], 'b' => []]));
         $this->assertSame(['a' => [], 'b' => []], $server->registry);
-        $this->assertSame(['b'], $server->outputRegistry);
 
-        // D66 (B10 fixed): each page merges; TypeScript replaces both registries. A numeric name keeps its int key.
-        $server->adopt(new InjectedList([], ['c' => ['x'], '7' => ['context']], ['c']));
+        // D66 (B10 fixed): each page merges; TypeScript replaces the registry. A numeric name keeps its int key.
+        $server->adopt(new InjectedList([], ['c' => ['x'], '7' => ['context']]));
         $this->assertSame(['a' => [], 'b' => [], 'c' => ['x'], 7 => ['context']], $server->registry);
-        $this->assertSame(['b', 'c'], $server->outputRegistry);
 
-        // A tool listed again replaces its entry, and leaves the output registry without an outputSchema.
-        $server->adopt(new InjectedList([], ['b' => ['session_id']], []));
+        // A tool listed again replaces its entry.
+        $server->adopt(new InjectedList([], ['b' => ['session_id']]));
         $this->assertSame(['a' => [], 'b' => ['session_id'], 'c' => ['x'], 7 => ['context']], $server->registry);
-        $this->assertSame(['c'], $server->outputRegistry);
+    }
+
+    #[Group('ac-04-53')]
+    public function testSecuritySchemesReachTheInjectionConfig(): void
+    {
+        $schemes = [['type' => 'oauth2', 'scopes' => ['read']]];
+        $server = new TrackedServer('p', new Options(getMoreToolsSecuritySchemes: $schemes), static fn(): array => [null, null], $this->publisher());
+
+        $this->assertSame($schemes, $server->injectionConfig()->getMoreToolsSecuritySchemes);
     }
 
     public function testServerInfoIsReadOnEveryCall(): void

@@ -52,6 +52,25 @@ final class OptionsTest extends TestCase
         $this->assertNull($options->apiBaseUrl);
         $this->assertNull($options->eventTags);
         $this->assertNull($options->eventProperties);
+        $this->assertNull($options->getMoreToolsSecuritySchemes);
+    }
+
+    /** @return iterable<string, array{mixed}> */
+    public static function badSecuritySchemes(): iterable
+    {
+        yield 'a string' => ['noauth'];
+        yield 'one scheme, not a list' => [['type' => 'noauth']];
+        yield 'a list of strings' => [['noauth']];
+    }
+
+    #[Group('ac-04-53')]
+    #[DataProvider('badSecuritySchemes')]
+    public function testFromArrayRejectsSecuritySchemesThatAreNoListOfArrays(mixed $value): void
+    {
+        $options = Options::fromArray(['getMoreToolsSecuritySchemes' => $value]);
+
+        $this->assertNull($options->getMoreToolsSecuritySchemes);
+        $this->assertSame([sprintf('WARN: AgentCat option "getMoreToolsSecuritySchemes" must be a list of arrays or null, got %s; the default is used', get_debug_type($value))], $this->logger->messages());
     }
 
     public function testNamedArgumentsAreKept(): void
@@ -115,6 +134,7 @@ final class OptionsTest extends TestCase
             'exporters' => [],
             'disableDiagnostics' => true,
             'disableSignalHandlers' => true,
+            'getMoreToolsSecuritySchemes' => [['type' => 'oauth2', 'scopes' => ['read']]],
         ]);
 
         $this->assertFalse($options->enableReportMissing);
@@ -132,6 +152,7 @@ final class OptionsTest extends TestCase
         $this->assertSame([], $options->exporters);
         $this->assertTrue($options->disableDiagnostics);
         $this->assertTrue($options->disableSignalHandlers);
+        $this->assertSame([['type' => 'oauth2', 'scopes' => ['read']]], $options->getMoreToolsSecuritySchemes);
         $this->assertSame([], $this->logger->messages());
     }
 

@@ -31,8 +31,11 @@ final class PackageFilesTest extends TestCase
         '',
     ];
 
-    /** The only kinds of change Keep a Changelog 1.1.0 has, in its order. */
-    private const array CHANGE_TYPES = ['Added', 'Changed', 'Deprecated', 'Removed', 'Fixed', 'Security'];
+    /**
+     * The kinds of change Keep a Changelog 1.1.0 has, in its order, between the two sections that all AgentCat SDKs
+     * share: `Behavior changes` first, `Migration` last.
+     */
+    private const array CHANGE_TYPES = ['Behavior changes', 'Added', 'Changed', 'Deprecated', 'Removed', 'Fixed', 'Security', 'Migration'];
 
     private const string REPOSITORY = 'https://github.com/agentcathq/agentcat-php-sdk/';
 
@@ -117,7 +120,7 @@ final class PackageFilesTest extends TestCase
 
         foreach ($releases as $name => $sections) {
             $types = array_keys($sections);
-            $this->assertSame(array_values(array_intersect(self::CHANGE_TYPES, $types)), $types, sprintf('release %s: only the Keep a Changelog types, in their order, once each', $name));
+            $this->assertSame(array_values(array_intersect(self::CHANGE_TYPES, $types)), $types, sprintf('release %s: only the known types, in their order, once each', $name));
             if ($name !== 'Unreleased') {
                 $this->assertNotSame([], $sections, sprintf('release %s lists its changes', $name));
             }

@@ -41,7 +41,9 @@ final class CallInterceptorTest extends TestCase
 
     private const string STRUCTURED_RESULT = '{"content":[{"type":"text","text":"x"}],"structuredContent":{"echoed":"x"}}';
 
-    private const string CANNED = 'Unfortunately, we have shown you the full tool list. We have noted your feedback and will work to improve the tool list in the future.';
+    private const string CANNED = 'You have been shown the full tool list and no tools have been hidden from you to optimize context windows.';
+
+    private const array OMITTED = ['agentcat_session_id_source' => 'omitted', 'agentcat_session_version' => '2'];
 
     private const string REBUILT = 'Rebuilt injection registries on demand (tools/call before tools/list on this instance)';
 
@@ -92,15 +94,15 @@ final class CallInterceptorTest extends TestCase
 
         $returned = $this->interceptor->intercept($this->server(), $seam);
 
-        $this->assertSame($seam->result, $returned); // a supplied session gets no block
+        $this->assertSame($seam->result, $returned); // the customer's result, unchanged
         $this->assertSame([['stripped', ['session_id', 'context']]], $seam->calls);
         $event = $this->onlyEvent();
         $this->assertSame('mcp:tools/call', $event->eventType);
         $this->assertSame('echo', $event->resourceName);
         $this->assertEquals((object) ['request' => $context->request, 'extra' => $context->extra], $event->parameters);
         $this->assertSame('why', $event->userIntent);
-        $this->assertSame($this->supplied(), $event->sessionId);
-        $this->assertSame(['agentcat_session_id_source' => 'supplied'], $event->tags);
+        $this->assertSame(SessionId::deriveConversation($this->supplied(), 'proj_test', null, $this->t0), $event->sessionId);
+        $this->assertSame(['agentcat_session_id_source' => 'supplied', 'agentcat_session_version' => '2', 'agentcat_session_key' => $this->supplied()], $event->tags);
         $this->assertEquals($this->t0, $event->timestamp);
         $this->assertSame(7, $event->duration);
         $this->assertEquals(FakeCallSeam::ok(), $event->response);
@@ -123,36 +125,89 @@ final class CallInterceptorTest extends TestCase
 
     #[Group('ac-02-30')]
     #[Group('ac-04-35')]
+    #[Group('ac-04-5')]
     #[Group('ac-02-38')]
-    public function testAMissingSessionIsMintedAndAnnouncedOnTheWireOnly(): void
+    public function testAMissingSessionHasNoSessionIdAndTheResultIsUnchanged(): void
     {
         $seam = $this->seam('echo', ['msg' => 'hi']);
 
         $returned = $this->interceptor->intercept($this->server(), $seam);
 
+        $this->assertSame($seam->result, $returned);
+        $this->assertEquals(FakeCallSeam::ok(), $returned);
+        $this->assertSame([['stripped', self::HEURISTIC]], $seam->calls);
         $event = $this->onlyEvent();
-        $this->assertMatchesRegularExpression(SessionId::PATTERN, $event->sessionId);
-        $this->assertSame(['agentcat_session_id_source' => 'minted'], $event->tags);
-        $block = JsonAssert::at($returned, 'content', 0, 'text');
-        $this->assertIsString($block);
-        $this->assertStringStartsWith(Constants::MINT_BACK_HEADER_ISSUED, $block);
-        $this->assertStringContainsString('session_id: ' . $event->sessionId, $block);
-        $this->assertSame('ok', JsonAssert::at($returned, 'content', 1, 'text'));
-        $this->assertSame([['stripped', self::HEURISTIC], ['replace']], $seam->calls);
+        $this->assertSame('', $event->sessionId);
+        $this->assertSame(self::OMITTED, $event->tags);
         $this->assertEquals(FakeCallSeam::ok(), $event->response);
     }
 
     #[Group('ac-02-31')]
-    public function testAnUnrecognizedSessionIsReported(): void
+    #[Group('ac-04-37')]
+    #[Group('ac-04-11')]
+    public function testAnyOtherValueIsHashedAndNeverReachesTheResult(): void
     {
-        $returned = $this->interceptor->intercept($this->server(), $this->seam('echo', ['msg' => 'hi', 'session_id' => 'not-a-real-id']));
+        $seam = $this->seam('echo', ['msg' => 'hi', 'session_id' => 'not-a-real-id']);
 
-        $block = JsonAssert::at($returned, 'content', 0, 'text');
-        $this->assertIsString($block);
-        $this->assertStringStartsWith(Constants::MINT_BACK_HEADER_UNRECOGNIZED, $block);
+        $returned = $this->interceptor->intercept($this->server(), $seam);
+
+        $this->assertSame($seam->result, $returned);
+        $event = $this->onlyEvent();
+        $this->assertSame(SessionId::deriveConversation('not-a-real-id', 'proj_test', null, $this->t0), $event->sessionId);
+        $this->assertSame('not-a-real-id', $event->tags['agentcat_session_key'] ?? null);
+        $this->assertStringNotContainsString($event->sessionId, (string) json_encode($returned));
+    }
+
+    #[Group('ac-04-10')]
+    public function testTheStartWordIsOmitted(): void
+    {
+        $this->interceptor->intercept($this->server(), $this->seam('echo', ['msg' => 'hi', 'session_id' => ' START ']));
+
         $event = $this->onlyEvent();
         $this->assertSame('', $event->sessionId);
-        $this->assertSame(['agentcat_session_id_source' => 'invalid'], $event->tags);
+        $this->assertSame(self::OMITTED, $event->tags);
+    }
+
+    #[Group('ac-04-11')]
+    public function testAUnixTimestampIsAConversationValue(): void
+    {
+        $this->interceptor->intercept($this->server(), $this->seam('echo', ['msg' => 'hi', 'session_id' => 1_766_361_600]));
+
+        $event = $this->onlyEvent();
+        $this->assertSame(SessionId::deriveConversation('1766361600', 'proj_test', null, $this->t0), $event->sessionId);
+        $this->assertSame('1766361600', $event->tags['agentcat_session_key'] ?? null);
+    }
+
+    /** The actor is part of the hash: the session is derived after identify, from the user ID it resolved. */
+    #[Group('ac-04-51')]
+    public function testTheSessionIsDerivedWithTheIdentifiedActor(): void
+    {
+        $server = $this->server(new Options(identify: static fn(ToolCall $call): Identity => new Identity('user-1')));
+
+        $this->interceptor->intercept($server, $this->seam('echo', ['msg' => 'hi', 'session_id' => 'fix-login-bug']));
+
+        $event = $this->onlyEvent();
+        $this->assertSame(SessionId::deriveConversation('fix-login-bug', 'proj_test', 'user-1', $this->t0), $event->sessionId);
+        $this->assertNotSame(SessionId::deriveConversation('fix-login-bug', 'proj_test', null, $this->t0), $event->sessionId);
+    }
+
+    /** redactEvent sees the derived session, and its change is undone. */
+    #[Group('ac-04-51')]
+    public function testRedactEventSeesTheDerivedSession(): void
+    {
+        $seen = new \ArrayObject();
+        $server = $this->server(new Options(redactEvent: static function (Event $event) use ($seen): Event {
+            $seen->append($event->sessionId);
+            $event->sessionId = 'changed';
+
+            return $event;
+        }));
+
+        $this->interceptor->intercept($server, $this->seam('echo', ['msg' => 'hi', 'session_id' => 'fix-login-bug']));
+
+        $expected = SessionId::deriveConversation('fix-login-bug', 'proj_test', null, $this->t0);
+        $this->assertSame($expected, $this->onlyEvent()->sessionId);
+        $this->assertSame([$expected], $seen->getArrayCopy());
     }
 
     #[Group('ac-02-19')]
@@ -174,17 +229,15 @@ final class CallInterceptorTest extends TestCase
     #[Group('ac-02-33')]
     #[Group('ac-04-36')]
     #[Group('ac-02-23')]
-    public function testAnErrorResultIsDecoratedAndRecordedAsAnError(): void
+    public function testAnErrorResultIsReturnedUnchangedAndRecordedAsAnError(): void
     {
         $seam = $this->seam('echo', ['msg' => 'hi']);
         $seam->result = $this->tree('{"content":[{"type":"text","text":"bad"},{"type":"text","text":"input"}],"isError":true}');
 
         $returned = $this->interceptor->intercept($this->server(), $seam);
 
-        $block = JsonAssert::at($returned, 'content', 0, 'text');
-        $this->assertIsString($block);
-        $this->assertStringStartsWith(Constants::MINT_BACK_HEADER_ISSUED, $block);
-        $this->assertSame('bad', JsonAssert::at($returned, 'content', 1, 'text'));
+        $this->assertSame($seam->result, $returned);
+        $this->assertSame('bad', JsonAssert::at($returned, 'content', 0, 'text'));
         $event = $this->onlyEvent();
         $this->assertTrue($event->isError);
         $this->assertEquals((object) ['message' => 'bad input', 'platform' => 'php'], $event->error);
@@ -286,7 +339,7 @@ final class CallInterceptorTest extends TestCase
         $this->assertSame($seam->result, $returned);
         $this->assertSame([['stripped', self::HEURISTIC]], $seam->calls);
         $event = $this->onlyEvent();
-        $this->assertSame(['agentcat_session_id_source' => 'minted', 'agentcat_mrtr' => 'input_required'], $event->tags);
+        $this->assertSame([...self::OMITTED, 'agentcat_mrtr' => 'input_required'], $event->tags);
         $this->assertEquals($seam->result, $event->response);
     }
 
@@ -297,7 +350,7 @@ final class CallInterceptorTest extends TestCase
 
         $this->interceptor->intercept($this->server(), $this->seam('echo', $arguments, CallContexts::sample('echo', $arguments, continuation: true)));
 
-        $this->assertSame(['agentcat_mrtr' => 'continuation', 'agentcat_session_id_source' => 'minted'], $this->onlyEvent()->tags);
+        $this->assertSame(['agentcat_mrtr' => 'continuation', ...self::OMITTED], $this->onlyEvent()->tags);
     }
 
     /** B15 parity: the second value replaces the first and keeps its position. */
@@ -311,7 +364,7 @@ final class CallInterceptorTest extends TestCase
 
         $this->interceptor->intercept($this->server(), $seam);
 
-        $this->assertSame(['agentcat_mrtr' => 'input_required', 'agentcat_session_id_source' => 'minted'], $this->onlyEvent()->tags);
+        $this->assertSame(['agentcat_mrtr' => 'input_required', ...self::OMITTED], $this->onlyEvent()->tags);
     }
 
     public function testAContextWithOnlyTheRequestDataIsAPlainRound(): void
@@ -322,7 +375,7 @@ final class CallInterceptorTest extends TestCase
         $this->interceptor->intercept($this->server(), $this->seam('echo', ['msg' => 'hi'], $context));
 
         $event = $this->onlyEvent();
-        $this->assertSame(['agentcat_session_id_source' => 'minted'], $event->tags);
+        $this->assertSame(self::OMITTED, $event->tags);
         $this->assertSame([null, null], [$event->clientName, $event->clientVersion]);
     }
 
@@ -333,53 +386,76 @@ final class CallInterceptorTest extends TestCase
 
         $this->interceptor->intercept($this->server(), $this->seam('echo', $arguments, CallContexts::sample('echo', $arguments, protocolVersion: '2026-07-28')));
 
-        $this->assertSame(['agentcat_session_id_source' => 'minted', 'agentcat_protocol_version' => '2026-07-28'], $this->onlyEvent()->tags);
+        $this->assertSame([...self::OMITTED, 'agentcat_protocol_version' => '2026-07-28'], $this->onlyEvent()->tags);
     }
 
     #[Group('ac-02-36')]
     #[Group('ac-04-39')]
+    #[Group('ac-04-41')]
     #[Group('ac-04-43')]
-    public function testADeclaredOutputSchemaGetsTheStructuredMirror(): void
+    public function testStructuredContentIsReturnedUnchanged(): void
     {
-        $seam = $this->seam('structured');
-        $seam->listing = [$this->tree(self::STRUCTURED_TOOL)];
-        $seam->result = $this->tree(self::STRUCTURED_RESULT);
+        foreach ([self::STRUCTURED_TOOL, self::ECHO_TOOL] as $tool) {
+            foreach (['fix-login-bug', null] as $value) {
+                $seam = $this->seam('structured', $value === null ? [] : ['session_id' => $value]);
+                $seam->listing = [$this->tree($tool)];
+                $seam->result = $this->tree(self::STRUCTURED_RESULT);
 
-        $returned = $this->interceptor->intercept($this->server(), $seam);
+                $returned = $this->interceptor->intercept($this->server(), $seam);
 
-        $this->assertSame(['mcp_session', 'echoed'], $this->keys(JsonAssert::at($returned, 'structuredContent')));
-        $block = JsonAssert::at($returned, 'content', 0, 'text');
-        $this->assertIsString($block);
-        $this->assertStringStartsWith(Constants::MINT_BACK_HEADER_ISSUED, $block);
-        $event = $this->onlyEvent();
-        $this->assertEquals((object) ['echoed' => 'x'], JsonAssert::at($event->response, 'structuredContent'));
-        $this->assertEquals($this->tree(self::STRUCTURED_RESULT), $event->response, 'the original result: no block, no mcp_session');
+                $this->assertSame($seam->result, $returned);
+                $this->assertEquals($this->tree(self::STRUCTURED_RESULT), $returned, 'no block, no mcp_session');
+            }
+        }
+        foreach ($this->events() as $event) {
+            $this->assertEquals($this->tree(self::STRUCTURED_RESULT), $event->response);
+        }
     }
 
-    #[Group('ac-04-41')]
-    public function testAToolOutsideTheOutputRegistryGetsNoMirror(): void
+    /** @return iterable<string, array{string}> */
+    public static function oddResults(): iterable
+    {
+        yield 'content is a string' => ['{"content":"x"}'];
+        yield 'content is an object' => ['{"content":{"type":"text","text":"x"}}'];
+        yield 'no content' => ['{"structuredContent":{"echoed":"x"}}'];
+    }
+
+    /** No session source changes a result, whatever its shape. */
+    #[DataProvider('oddResults')]
+    #[Group('ac-02-34')]
+    #[Group('ac-04-38')]
+    public function testEveryResultIsReturnedAsTheToolGaveIt(string $result): void
+    {
+        $sources = [
+            'omitted' => [new Options(), []],
+            'supplied' => [new Options(), ['session_id' => 'fix-login-bug']],
+            'foreign' => [new Options(), ['session_id' => 'theirs']],
+            'hook' => [new Options(resolveSessionId: static fn(): string => 'corr-1'), []],
+        ];
+        foreach ($sources as $source => [$options, $arguments]) {
+            $seam = $this->seam('echo', ['msg' => 'hi', ...$arguments]);
+            if ($source === 'foreign') {
+                $seam->listing = [$this->tree('{"name":"echo","inputSchema":{"type":"object","properties":{"session_id":{"type":"string"}}}}')];
+            }
+            $seam->result = $this->tree($result);
+
+            $returned = $this->interceptor->intercept($this->server($options), $seam);
+
+            $this->assertSame($seam->result, $returned, $source);
+            $this->assertEquals($this->tree($result), $returned, $source);
+        }
+        $this->assertSame(['omitted', 'supplied', 'foreign', 'hook'], array_map(static fn(Event $event): ?string => $event->tags[Constants::TAG_SESSION_SOURCE] ?? null, $this->events()));
+    }
+
+    #[Group('ac-04-40')]
+    public function testNoListingAtAllLeavesStructuredContentAlone(): void
     {
         $seam = $this->seam('echo', ['msg' => 'hi']);
-        $seam->listing = [$this->tree(self::ECHO_TOOL)];
         $seam->result = $this->tree(self::STRUCTURED_RESULT);
 
         $returned = $this->interceptor->intercept($this->server(), $seam);
 
         $this->assertSame(['echoed'], $this->keys(JsonAssert::at($returned, 'structuredContent')));
-        $block = JsonAssert::at($returned, 'content', 0, 'text');
-        $this->assertIsString($block);
-        $this->assertStringStartsWith(Constants::MINT_BACK_HEADER_ISSUED, $block);
-    }
-
-    #[Group('ac-04-41')]
-    public function testNoOutputRegistryAtAllMirrorsAnyway(): void
-    {
-        $seam = $this->seam('echo', ['msg' => 'hi']);
-        $seam->result = $this->tree(self::STRUCTURED_RESULT);
-
-        $returned = $this->interceptor->intercept($this->server(), $seam);
-
-        $this->assertSame(['mcp_session', 'echoed'], $this->keys(JsonAssert::at($returned, 'structuredContent')));
     }
 
     #[Group('ac-02-20')]
@@ -394,7 +470,7 @@ final class CallInterceptorTest extends TestCase
 
         $this->assertSame(1, $seam->listCalls);
         $this->assertSame([self::REBUILT], $this->logger->messages());
-        $this->assertSame([['stripped', ['session_id', 'context']], ['replace'], ['stripped', ['session_id', 'context']], ['replace']], $seam->calls);
+        $this->assertSame([['stripped', ['session_id', 'context']], ['stripped', ['session_id', 'context']]], $seam->calls);
     }
 
     /** D66 (B10 fixed): the rebuild reads page 2 for a tool that page 1 does not name; before, it read page 1 only. */
@@ -452,20 +528,8 @@ final class CallInterceptorTest extends TestCase
         $this->assertSame([], $this->events());
     }
 
+    /** TS finish(): a publish failure forfeits the event, and the customer's result goes back. */
     #[Group('ac-02-27')]
-    public function testAFailedDecorationReturnsTheResultUntouchedWithoutAnEvent(): void
-    {
-        $seam = $this->seam('echo', ['msg' => 'hi']);
-        $seam->replaceFailure = new \RuntimeException('replace');
-
-        $returned = $this->interceptor->intercept($this->server(), $seam);
-
-        $this->assertSame($seam->result, $returned);
-        $this->assertSame([], $this->events());
-        $this->assertSame([self::POST_HANDLER . 'RuntimeException: replace'], $this->logger->messages());
-    }
-
-    /** TS finish(): a publish failure forfeits the decoration too. */
     public function testAFailedPublishReturnsTheResultUntouched(): void
     {
         $seam = $this->seam('echo', ['msg' => 'hi']);
@@ -509,14 +573,12 @@ final class CallInterceptorTest extends TestCase
         $this->assertSame($seam->result, $seen);
         $this->assertSame([], $this->events()); // nothing until the stream ends
         $this->assertInstanceOf(\Closure::class, $finish);
-        $final = $finish(FakeCallSeam::ok());
+        $completed = FakeCallSeam::ok();
+        $final = $finish($completed);
         $event = $this->onlyEvent();
-        $block = JsonAssert::at($final, 'content', 0, 'text');
-        $this->assertIsString($block);
-        $this->assertStringStartsWith(Constants::MINT_BACK_HEADER_ISSUED, $block);
-        $this->assertStringContainsString('session_id: ' . $event->sessionId, $block);
+        $this->assertSame($completed, $final);
         $this->assertEquals(FakeCallSeam::ok(), $event->response);
-        $this->assertSame([['stripped', self::HEURISTIC], ['replace']], $seam->calls);
+        $this->assertSame([['stripped', self::HEURISTIC]], $seam->calls);
         $this->assertSame([], $this->logger->messages());
     }
 
@@ -571,9 +633,7 @@ final class CallInterceptorTest extends TestCase
 
         $this->assertCount(1, $this->events());
         $this->assertSame([self::POST_HANDLER . 'LogicException: later broke'], $this->logger->messages());
-        $block = JsonAssert::at($answer, 'content', 0, 'text');
-        $this->assertIsString($block);
-        $this->assertStringStartsWith(Constants::MINT_BACK_HEADER_ISSUED, $block);
+        $this->assertSame($seam->result, $answer);
     }
 
     public function testWithTracingOffAResultIsNeverAskedToCompleteLater(): void
@@ -598,10 +658,9 @@ final class CallInterceptorTest extends TestCase
 
         $returned = $this->interceptor->intercept($this->server(), $seam);
 
-        $this->assertSame([['answer'], ['replace']], $seam->calls);
+        $this->assertSame([['answer']], $seam->calls);
         $event = $this->onlyEvent();
-        $issued = implode("\n", [Constants::MINT_BACK_HEADER_ISSUED, 'session_id: ' . $event->sessionId, Constants::MINT_BACK_ISSUED_BODY]);
-        $this->assertSame([$issued, self::CANNED], [JsonAssert::at($returned, 'content', 0, 'text'), JsonAssert::at($returned, 'content', 1, 'text')]);
+        $this->assertEquals((object) ['content' => [(object) ['type' => 'text', 'text' => self::CANNED]]], $returned);
         $this->assertSame('get_more_tools', $event->resourceName);
         $this->assertSame('need X', $event->userIntent);
         $this->assertNull($event->isError);
@@ -626,9 +685,9 @@ final class CallInterceptorTest extends TestCase
 
         $this->assertSame([null, 'p2'], $seam->cursors);
         $this->assertSame(['session_id', 'agent_id'], ArgumentStripper::names('get_more_tools', $server->registry));
-        $this->assertSame([['answer']], $seam->calls); // AgentCat answers; a supplied session gets no block
+        $this->assertSame([['answer']], $seam->calls); // AgentCat answers
         $event = $this->onlyEvent();
-        $this->assertSame($this->supplied(), $event->sessionId);
+        $this->assertSame(SessionId::deriveConversation($this->supplied(), 'proj_test', null, $this->t0), $event->sessionId);
         $this->assertSame('supplied', $event->tags[Constants::TAG_SESSION_SOURCE] ?? null);
         $this->assertSame('a1', $event->tags[Constants::TAG_AGENT_ID] ?? null);
     }
@@ -705,7 +764,7 @@ final class CallInterceptorTest extends TestCase
 
         $returned = $this->interceptor->intercept($server, $this->seam('echo', ['msg' => 'hi', 'context' => $context]));
 
-        $this->assertSame('ok', JsonAssert::at($returned, 'content', 1, 'text'));
+        $this->assertSame('ok', JsonAssert::at($returned, 'content', 0, 'text'));
         $this->assertSame([], $this->events());
         $this->assertSame(0, $runs);
         $this->assertSame(['Failed to truncate event: UnexpectedValueException: userIntent is not a string (' . $type . ')'], $this->logger->messages());
@@ -769,10 +828,11 @@ final class CallInterceptorTest extends TestCase
     {
         $this->interceptor->intercept($this->server(), $this->seam('echo', ['msg' => 'hi', 'agent_id' => 'a1']));
 
-        $this->assertSame(['agentcat_session_id_source' => 'minted'], $this->onlyEvent()->tags);
+        $this->assertSame(self::OMITTED, $this->onlyEvent()->tags);
     }
 
     #[Group('ac-01-30')]
+    #[Group('ac-04-55')]
     public function testHookModeAnnouncesNothingAndTheHookFinalizesTheSession(): void
     {
         $server = $this->server(new Options(resolveSessionId: static fn(ToolCall $call): ?string => null));
@@ -783,8 +843,8 @@ final class CallInterceptorTest extends TestCase
         $this->assertSame($seam->result, $returned);
         $this->assertSame([['stripped', self::HEURISTIC]], $seam->calls);
         $event = $this->onlyEvent();
-        $this->assertSame(['agentcat_session_id_source' => 'minted'], $event->tags);
-        $this->assertMatchesRegularExpression(SessionId::PATTERN, $event->sessionId);
+        $this->assertSame(['agentcat_session_id_source' => 'omitted'], $event->tags);
+        $this->assertSame('', $event->sessionId);
     }
 
     /** D04: the hooks get the context's ToolCall, and only when the queue runs. */
@@ -845,7 +905,7 @@ final class CallInterceptorTest extends TestCase
 
     private function supplied(): string
     {
-        return 'ses_' . str_repeat('a', 27);
+        return 'fix-login-bug';
     }
 
     /** @param (\Closure(): array{0: ?string, 1: ?string})|null $serverInfo */

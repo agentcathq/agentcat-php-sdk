@@ -6,7 +6,6 @@ namespace AgentCat\Tests\Integration\Symfony;
 
 use AgentCat\AgentCat;
 use AgentCat\CustomEvent;
-use AgentCat\Internal\Constants;
 use AgentCat\Internal\Delivery\EventQueue;
 use AgentCat\Internal\Diagnostics\Diagnostics;
 use AgentCat\Internal\Json\Json;
@@ -202,9 +201,9 @@ final class BundleTest extends SymfonyTestCase
         $this->assertCount($events, $this->deliveries());
     }
 
-    /** A customer's handler answers on the first call too, before AgentCat has a session: with the mint-back. */
+    /** A customer's handler answers a call without a session as it would without AgentCat: AgentCat adds no block. */
     #[MaximumDuration(1000)]
-    public function testACustomerHandlersAnswerGetsTheMintBack(): void
+    public function testACustomerHandlersAnswerIsUnchanged(): void
     {
         $kernel = $this->kernel(agentcat: self::ON, services: [CustomerCallHandler::class => CustomerCallHandler::class]);
         $http = $this->http($kernel);
@@ -212,8 +211,8 @@ final class BundleTest extends SymfonyTestCase
 
         $answer = $http->callTool('echo', ['msg' => 'hi', 'session_id' => 'start']);
 
-        $this->assertStringStartsWith(Constants::MINT_BACK_HEADER_ISSUED, $this->text($answer, 0));
-        $this->assertSame('customer', $this->text($answer, 1));
+        $this->assertSame('customer', $this->text($answer, 0));
+        $this->assertCount(1, $this->contentOf($answer));
     }
 
     /** @return iterable<string, array{array<string, mixed>, array<string, mixed>|null, string|null}> */
@@ -727,8 +726,8 @@ final class BundleTest extends SymfonyTestCase
         $answer = $http->callTool('echo', ['msg' => 'hi', 'session_id' => 'start']);
         $this->assertTrue(EventQueue::global()->flush(1.0));
 
-        $this->assertStringStartsWith(Constants::MINT_BACK_HEADER_ISSUED, $this->text($answer, 0));
-        $this->assertSame('echo: hi', $this->text($answer, 1));
+        $this->assertSame('echo: hi', $this->text($answer, 0));
+        $this->assertCount(1, $this->contentOf($answer));
         $this->assertDirectoryDoesNotExist($kernel->getLogDir()); // Log::setLogger() chose the logger
         $this->assertSame([
             'WARN: AgentCat config "agentcat.enable_report_missing" is "maybe", not one of true, 1, yes, on, false, 0, no, off; the default is used',
@@ -810,6 +809,15 @@ final class BundleTest extends SymfonyTestCase
         $this->assertIsString($text);
 
         return $text;
+    }
+
+    /** @return list<mixed> */
+    private function contentOf(\stdClass $answer): array
+    {
+        $content = JsonAssert::at($answer, 'result', 'content');
+        $this->assertIsList($content);
+
+        return $content;
     }
 
     private function agentCatLog(TestKernel $kernel): string

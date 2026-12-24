@@ -11,7 +11,6 @@ use AgentCat\Internal\Handles\ArgumentStripper;
 use AgentCat\Internal\Handles\HandleResolution;
 use AgentCat\Internal\Handles\HandleResolver;
 use AgentCat\Internal\Handles\HandleTags;
-use AgentCat\Internal\Handles\MintBack;
 use AgentCat\Internal\Logging\Log;
 use AgentCat\Internal\Support\ErrorText;
 use AgentCat\Internal\Tokens\TokenEstimator;
@@ -128,7 +127,7 @@ final readonly class CallInterceptor
     }
 
     /**
-     * The tracing-off and degraded paths: no event, no strip, no mint-back.
+     * The tracing-off and degraded paths: no event, no strip.
      *
      * @template TResult
      *
@@ -152,7 +151,7 @@ final readonly class CallInterceptor
         bool $intercept,
     ): TracedCall {
         $event = new Event(
-            sessionId: $resolution->sessionId,
+            sessionId: '', // set in the event pipeline: derived from the conversation value or the hook value, or none
             eventType: Constants::TOOLS_CALL_EVENT_TYPE,
             timestamp: $start,
             // mcp/sdk cannot tell empty arguments from absent ones, so empty arguments count no input tokens.
@@ -173,11 +172,11 @@ final readonly class CallInterceptor
             $invalidIntent = get_debug_type($intent);
         }
 
-        return new TracedCall($server, $event, $resolution, $context, PendingHooks::build($server, $context->toolCall), $start, $invalidIntent);
+        return new TracedCall($server, $event, $context, PendingHooks::build($server, $context->toolCall, $resolution->sessionKey), $start, $invalidIntent);
     }
 
     /**
-     * TS finish(): decorate, record, publish. Never throws: on failure the customer's result goes back untouched.
+     * TS finish(): record and publish. The customer's result goes back unchanged in every case; this never throws.
      *
      * @template TResult
      *
@@ -191,34 +190,28 @@ final readonly class CallInterceptor
         try {
             $observed ??= $seam->observe($result);
             if ($observed->protocolError !== null) {
-                // A JSON-RPC error answer: the TS catch path, no mint-back.
+                // A JSON-RPC error answer: the TS catch path.
                 $this->publishFailure($call, $observed->thrown ?? $observed->protocolError);
 
                 return $result;
             }
             $event = $call->event;
             $tree = $observed->tree;
-            $final = $result;
             if ($tree instanceof \stdClass && ($tree->resultType ?? null) === 'input_required') {
                 $tags = $event->tags ?? [];
                 $tags[Constants::TAG_MRTR] = 'input_required';
                 $event->tags = $tags;
-            } else {
-                $decorated = MintBack::decorate($tree, $call->resolution, $call->server->mirrorAllowed($seam->toolName()));
-                if ($decorated !== $tree && $decorated instanceof \stdClass) {
-                    $final = $seam->replace($result, $decorated);
-                }
             }
             if ($tree instanceof \stdClass && ($tree->isError ?? null) === true) {
                 $event->isError = true;
                 $event->error = ExceptionCapture::capture($observed->thrown ?? $tree);
             }
-            $event->response = $tree; // the mint-back is wire-only
+            $event->response = $tree;
             $event->outputTokens = TokenEstimator::output($tree);
             $event->duration = Publisher::elapsedMs($call->start, ($this->clock)());
             $this->publish($call);
 
-            return $final;
+            return $result;
         } catch (\Throwable $e) {
             Log::write(sprintf(self::POST_HANDLER_FAILED, $seam->toolName(), ErrorText::of($e)));
 

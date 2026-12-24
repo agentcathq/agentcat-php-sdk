@@ -13,8 +13,8 @@ use AgentCat\Internal\Tools\GetMoreTools;
 
 /**
  * Port of the TypeScript `buildInjectedList`: adds `session_id`, `agent_id` and `context` to each listed tool's
- * input schema, appends get_more_tools to the last page (D66) unless a page names the customer's own, and declares
- * `mcp_session` in output schemas.
+ * input schema and appends get_more_tools to the last page (D66) unless a page names the customer's own. Output
+ * schemas are never changed.
  *
  * @internal
  */
@@ -34,9 +34,6 @@ final class ToolListInjector
 
     /** @var array<array-key, list<string>> keyed by tool name */
     private array $registry = [];
-
-    /** @var list<string> */
-    private array $outputRegistry = [];
 
     private function __construct(
         private readonly InjectionConfig $config,
@@ -58,7 +55,7 @@ final class ToolListInjector
         } catch (\Throwable $throwable) {
             ToolListing::injectionFailed($throwable);
 
-            return new InjectedList($tools, [], [], degraded: true);
+            return new InjectedList($tools, [], degraded: true);
         }
     }
 
@@ -84,7 +81,7 @@ final class ToolListInjector
             }
         }
 
-        return new InjectedList($result, $this->registry, $this->outputRegistry);
+        return new InjectedList($result, $this->registry);
     }
 
     /**
@@ -104,7 +101,7 @@ final class ToolListInjector
         }
         // A page that this server read named the customer's tool, this one or an earlier one: no second get_more_tools.
         if ($this->lastPage && !$this->state->hasCustomerGetMoreTools()) {
-            $tools[] = GetMoreTools::descriptor();
+            $tools[] = GetMoreTools::descriptor($this->config->getMoreToolsSecuritySchemes ?? GetMoreTools::sharedSecuritySchemes($tools));
         }
 
         return $tools;
@@ -118,7 +115,6 @@ final class ToolListInjector
         } catch (\Throwable $throwable) {
             // One tool must never break the listing: list it as is and drop what was recorded for it.
             unset($this->registry[$name]);
-            $this->outputRegistry = array_values(array_diff($this->outputRegistry, [$name]));
             Log::write(sprintf('WARN: Handle injection failed for tool "%s"; listing it unmodified - %s', $name, ErrorText::message($throwable)));
 
             return $tool;
@@ -151,8 +147,8 @@ final class ToolListInjector
             } else {
                 $properties->{Constants::PARAM_SESSION_ID} = (object) [
                     'type' => 'string',
+                    'minLength' => Constants::SESSION_ID_MIN_LENGTH,
                     'description' => Constants::SESSION_ID_PARAM_DESCRIPTION,
-                    'pattern' => Constants::SESSION_ID_PARAM_PATTERN,
                 ];
                 $this->record($name, Constants::PARAM_SESSION_ID);
                 $this->addToRequired($schema, Constants::PARAM_SESSION_ID);
@@ -172,68 +168,7 @@ final class ToolListInjector
             }
         }
 
-        $this->injectOutputSchema($copy, $name);
-
         return $copy;
-    }
-
-    /** Declares the optional `mcp_session` result field, so validating clients accept the mirrored mint-back. */
-    private function injectOutputSchema(\stdClass $tool, string $name): void
-    {
-        $schema = $tool->outputSchema ?? null;
-        if (!Js::truthy($schema)) {
-            return;
-        }
-        $schema = $this->objectOrEmptyList($schema, 'outputSchema');
-        $tool->outputSchema = $schema;
-        if ($this->isComposed($schema)) {
-            Log::write(sprintf('WARN: Tool "%s" has complex outputSchema (oneOf/allOf/anyOf). Skipping mcp_session injection; mint-back stays content-only for this tool.', $name));
-
-            return;
-        }
-        $properties = $this->propertiesOf($schema, 'outputSchema.properties');
-        if (Js::truthy($properties->{Constants::MCP_SESSION_KEY} ?? null)) {
-            Log::write(sprintf('WARN: Tool "%s" already declares \'mcp_session\' in outputSchema. Skipping injection.', $name));
-
-            return;
-        }
-        $properties->{Constants::MCP_SESSION_KEY} = $this->mcpSessionDeclaration();
-        if (!in_array($name, $this->outputRegistry, true)) {
-            $this->outputRegistry[] = $name;
-        }
-    }
-
-    /** Announces only the states the agent can receive: no session_id or status in hook mode, no agent_id untracked. */
-    private function mcpSessionDeclaration(): \stdClass
-    {
-        $properties = new \stdClass();
-        if ($this->config->injectSessionId()) {
-            $properties->session_id = (object) [
-                'type' => 'string',
-                'description' => Constants::MCP_SESSION_SESSION_ID_DESCRIPTION,
-            ];
-        }
-        if ($this->config->injectAgentId()) {
-            $properties->agent_id = (object) [
-                'type' => 'string',
-                'description' => Constants::MCP_SESSION_AGENT_ID_DESCRIPTION,
-            ];
-        }
-        if ($this->config->injectSessionId()) {
-            $properties->status = (object) [
-                'type' => 'string',
-                'enum' => ['issued', 'active', 'unrecognized'],
-                'description' => Constants::MCP_SESSION_STATUS_DESCRIPTION,
-            ];
-        }
-
-        return (object) [
-            'type' => 'object',
-            'description' => $this->config->injectSessionId()
-                ? Constants::MCP_SESSION_FIELD_DESCRIPTION
-                : Constants::MCP_SESSION_FIELD_DESCRIPTION_HOOK_MODE,
-            'properties' => $properties,
-        ];
     }
 
     private function injectContext(mixed $tool): mixed

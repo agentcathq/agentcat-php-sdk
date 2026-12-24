@@ -68,7 +68,7 @@ final class CliTest extends RuntimeTestCase
         $this->assertSame('2025-06-18', JsonAssert::at(HttpHarness::result($client->receive(1, self::ANSWER_SECONDS)), 'protocolVersion'));
         $client->send(['jsonrpc' => '2.0', 'method' => 'notifications/initialized']);
         $client->send(['jsonrpc' => '2.0', 'id' => 2, 'method' => 'tools/call', 'params' => ['name' => 'echo', 'arguments' => ['msg' => 'hi', 'session_id' => 'start']]]);
-        $this->assertSame('echo: hi', JsonAssert::at(HttpHarness::result($client->receive(2, self::ANSWER_SECONDS)), 'content', 1, 'text'));
+        $this->assertSame('echo: hi', JsonAssert::at(HttpHarness::result($client->receive(2, self::ANSWER_SECONDS)), 'content', 0, 'text'));
         $this->assertSame([], self::$collector->requests($scenario), 'nothing delivered the event before the signal');
 
         $client->signal(self::SIGTERM); // docker run passes it to the container's init, which passes it to PHP

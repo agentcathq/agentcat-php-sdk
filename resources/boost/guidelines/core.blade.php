@@ -17,11 +17,12 @@ AgentCat is analytics for the MCP servers of this application. It records one ev
 
 ### Configuration
 
-Publish `config/agentcat.php` with `php artisan vendor:publish --tag=agentcat-config`. The keys for hooks and exclusion:
+Publish `config/agentcat.php` with `php artisan vendor:publish --tag=agentcat-config`. The keys for hooks, exclusion and `get_more_tools`:
 
 - `exclude`: server classes that AgentCat never tracks. A class also excludes its subclasses.
 - `projects`: another project for some servers, as server class => project ID.
 - `enabled`: true or false for every server (`AGENTCAT_ENABLED`). Unset: on, except while tests run.
+- `get_more_tools_security_schemes`: the sign-in that `get_more_tools` declares (`_meta.securitySchemes`), for clients that read it for each tool. Set it to the schemes of the least privileged tool, for example `[['type' => 'noauth']]`. Unset: when all listed tools declare the same schemes, AgentCat copies them.
 - `identify`, `resolve_session_id`, `event_tags`, `event_properties`, `redact_sensitive_information` and `redact_event`: the hooks. Each hook is the class name of an invokable class, which the container resolves when the hook runs. A closure cannot go in this file, because `php artisan config:cache` cannot store it.
 
 An `identify` hook receives the `AgentCat\ToolCall` (tool name, arguments, lower-case HTTP headers, client name and version) and returns who made the call, or null:

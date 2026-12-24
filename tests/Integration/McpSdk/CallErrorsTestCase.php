@@ -62,8 +62,8 @@ abstract class CallErrorsTestCase extends TestCase
 
         $event = $this->fixture->event();
         $this->assertTrue(JsonAssert::at($result, 'isError'));
-        $this->assertSame([$this->issued($event->sessionId), 'no luck'], $this->texts($result));
-        $this->assertSameAsTheTwinAfterTheIssuedBlock($twin, $result);
+        $this->assertSame(['no luck'], $this->texts($result));
+        $this->assertSameAsTheTwin($twin, $result);
         $this->assertTrue($event->isError);
         $this->assertSame((new \ReflectionClass(\Mcp\Exception\ToolCallException::class))->getName(), JsonAssert::at($event->error, 'type'));
         $this->assertSame('no luck', JsonAssert::at($event->error, 'message'));
@@ -79,8 +79,8 @@ abstract class CallErrorsTestCase extends TestCase
         $result = HttpHarness::result($harness->callTool('refuses', ['session_id' => 'start']));
 
         $event = $this->fixture->event();
-        $this->assertSame([$this->issued($event->sessionId), 'not allowed'], $this->texts($result));
-        $this->assertSameAsTheTwinAfterTheIssuedBlock($twin, $result);
+        $this->assertSame(['not allowed'], $this->texts($result));
+        $this->assertSameAsTheTwin($twin, $result);
         $this->assertTrue($event->isError);
         $this->assertSame('{"message":"not allowed","platform":"php"}', $this->json($event->error), 'from the result text: nothing was thrown');
         $this->assertSame($this->json($twin), $this->json($event->response));
@@ -100,7 +100,7 @@ abstract class CallErrorsTestCase extends TestCase
 
         $this->assertEquals((object) ['code' => Error::INTERNAL_ERROR, 'message' => 'Error while executing tool'], $answer->error);
         $this->assertEquals($twin->error, $answer->error);
-        $this->assertObjectNotHasProperty('result', $answer, 'no mint-back on a JSON-RPC error');
+        $this->assertObjectNotHasProperty('result', $answer, 'a JSON-RPC error has no result');
         $event = $this->fixture->event();
         $this->assertTrue($event->isError);
         $this->assertSame('RuntimeException', JsonAssert::at($event->error, 'type'));
@@ -172,10 +172,10 @@ abstract class CallErrorsTestCase extends TestCase
         $failed = $this->fixture->event(0, of: 2);
         $normal = $this->fixture->event(1, of: 2);
         $this->assertTrue($failed->isError);
-        $this->assertSame([$this->issued($normal->sessionId), 'echo: hi'], $this->texts($result));
+        $this->assertSame(['echo: hi'], $this->texts($result));
         $this->assertNull($normal->isError);
         $this->assertNull($normal->error);
-        $this->assertSame('minted', $normal->tags[Constants::TAG_SESSION_SOURCE] ?? null);
+        $this->assertSame('omitted', $normal->tags[Constants::TAG_SESSION_SOURCE] ?? null);
     }
 
     /** A tracked server with `echo`, `fails` and `boom` that has listed its tools. */
@@ -228,17 +228,10 @@ abstract class CallErrorsTestCase extends TestCase
         return $builder;
     }
 
-    private function issued(string $sessionId): string
+    /** The tracked answer is the untracked one: AgentCat adds no block. */
+    private function assertSameAsTheTwin(\stdClass $twin, \stdClass $result): void
     {
-        return implode("\n", [Constants::MINT_BACK_HEADER_ISSUED, 'session_id: ' . $sessionId, Constants::MINT_BACK_ISSUED_BODY]);
-    }
-
-    /** The tracked answer is the untracked one with the issued block first. */
-    private function assertSameAsTheTwinAfterTheIssuedBlock(\stdClass $twin, \stdClass $result): void
-    {
-        $content = $result->content ?? null;
-        $this->assertIsArray($content);
-        $this->assertSame($this->json($twin->content ?? null), $this->json(array_slice($content, 1)));
+        $this->assertSame($this->json($twin->content ?? null), $this->json($result->content ?? null));
         $this->assertSame($twin->isError ?? null, $result->isError ?? null);
     }
 

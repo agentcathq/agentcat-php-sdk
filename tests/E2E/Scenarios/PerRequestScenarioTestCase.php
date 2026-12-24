@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace AgentCat\Tests\E2E\Scenarios;
 
+use AgentCat\Internal\Constants;
 use AgentCat\Tests\E2E\Support\BuiltInServer;
 use AgentCat\Tests\Integration\Support\MockCollector;
 use AgentCat\Tests\Support\FileTree;
@@ -103,13 +104,13 @@ abstract class PerRequestScenarioTestCase extends TestCase
         $client = $this->open(Scenario::RebuildOnDemand);
         $before = $this->rebuildLines();
 
-        $result = $client->call('echo', ['msg' => 'cold start', 'context' => 'rebuild on demand']);
+        $result = $client->call('echo', ['msg' => 'cold start', 'context' => 'rebuild on demand', 'session_id' => 1767225600000]);
 
-        $sessionId = $this->issuedSessionId($result);
-        $this->assertSame('cold start', $this->text($result, 1));
+        $this->assertUntouched($result, 'cold start');
         $event = $this->event();
         $this->assertSame('echo', JsonAssert::at($event, 'resource_name'));
-        $this->assertSame($sessionId, JsonAssert::at($event, 'session_id'));
+        $this->assertSame($this->derived($event, '1767225600000'), JsonAssert::at($event, 'session_id'), 'the cold instance derives the session from the numeric value');
+        $this->assertSame('supplied', $this->tag($event, Constants::TAG_SESSION_SOURCE));
         $this->assertSame('rebuild on demand', JsonAssert::at($event, 'user_intent'));
         $this->assertSame(['{"msg":"cold start"}'], $this->sink()->seen('echo'));
         $this->assertSame($before + 1, $this->rebuildLines(), 'the call rebuilt the registries');
@@ -130,7 +131,8 @@ abstract class PerRequestScenarioTestCase extends TestCase
 
         $result = $client->call('loose', ['msg' => 'cold start', 'customer_extra' => 'x', 'agent_id' => 'theirs', 'context' => 'page two', 'session_id' => 'start']);
 
-        $this->issuedSessionId($result);
+        $this->assertNull($this->mintBack($result));
+        $this->assertCount(1, $this->texts($result));
         $this->assertSame(['{"msg":"cold start","customer_extra":"x","agent_id":"theirs"}'], $this->sink()->seen('loose'));
         $event = $this->event();
         $this->assertSame('loose', JsonAssert::at($event, 'resource_name'));

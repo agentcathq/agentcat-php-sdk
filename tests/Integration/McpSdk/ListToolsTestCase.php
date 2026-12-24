@@ -10,6 +10,7 @@ use AgentCat\Internal\Delivery\EventQueue;
 use AgentCat\Internal\Engine\Publisher;
 use AgentCat\Internal\Engine\ToolListInjector;
 use AgentCat\Internal\Engine\TrackedServer;
+use AgentCat\Internal\Json\Json;
 use AgentCat\Internal\Logging\Log;
 use AgentCat\Internal\Pipeline\QueuedEvent;
 use AgentCat\Internal\Tools\GetMoreTools;
@@ -55,7 +56,7 @@ abstract class ListToolsTestCase extends TestCase
 
     private const string PROJECT = 'proj_aaaaaaaaaaaaaaaaaaaaaaaaaaa';
 
-    private const string CONTEXT_DESCRIPTION = 'A description of your goal and what kind of tool would help accomplish it.';
+    private const string CONTEXT_DESCRIPTION = "What kind of tool you're looking for and how it would assist you in completing your task";
 
     private MemoryLogger $logger;
 
@@ -94,9 +95,11 @@ abstract class ListToolsTestCase extends TestCase
         $schema = JsonAssert::at($result, 'tools', 0, 'inputSchema');
         $this->assertSame(['msg', 'session_id', 'context'], $this->keys(JsonAssert::at($schema, 'properties')));
         $this->assertSame(['msg', 'session_id', 'context'], JsonAssert::at($schema, 'required'));
-        $this->assertSame(Constants::SESSION_ID_PARAM_PATTERN, JsonAssert::at($schema, 'properties', 'session_id', 'pattern'));
+        $this->assertSame(Constants::SESSION_ID_MIN_LENGTH, JsonAssert::at($schema, 'properties', 'session_id', 'minLength'));
+        $this->assertObjectNotHasProperty('pattern', $this->object(JsonAssert::at($schema, 'properties', 'session_id')));
         $descriptor = GetMoreTools::descriptor();
         $this->assertSame($descriptor->description, JsonAssert::at($result, 'tools', 1, 'description'));
+        $this->assertSame('Get More Tools', JsonAssert::at($result, 'tools', 1, 'title'));
         $this->assertEquals($descriptor->annotations, JsonAssert::at($result, 'tools', 1, 'annotations'));
     }
 
@@ -331,20 +334,30 @@ abstract class ListToolsTestCase extends TestCase
     }
 
     #[Group('ac-04-26')]
-    public function testAnOutputSchemaDeclaresMcpSessionAsOptional(): void
+    #[Group('ac-04-41')]
+    public function testAnOutputSchemaIsListedUnchanged(): void
     {
         $builder = $this->builder()->add(
             new Tool(name: 'echo', title: null, inputSchema: ['type' => 'object', 'properties' => [], 'required' => []], description: null, annotations: null, outputSchema: ['type' => 'object', 'properties' => ['echoed' => ['type' => 'string']]]),
             new RecordingTool(),
         );
-        $server = $this->track($builder);
+        $this->track($builder);
 
         $result = $this->harness($builder)->listTools();
 
         $output = JsonAssert::at($result, 'tools', 0, 'outputSchema');
-        $this->assertSame(['echoed', Constants::MCP_SESSION_KEY], $this->keys(JsonAssert::at($output, 'properties')));
-        $this->assertObjectNotHasProperty('required', $this->object($output));
-        $this->assertSame(['echo'], $server->outputRegistry);
+        $this->assertSame('{"type":"object","properties":{"echoed":{"type":"string"}}}', Json::encodeJs($output));
+    }
+
+    #[Group('ac-04-53')]
+    public function testGetMoreToolsDeclaresTheSecuritySchemesOfTheOption(): void
+    {
+        $builder = $this->builder()->add($this->echoTool(), new RecordingTool());
+        $this->track($builder, new Options(getMoreToolsSecuritySchemes: [['type' => 'oauth2', 'scopes' => ['read']]]));
+
+        $result = $this->harness($builder)->listTools();
+
+        $this->assertSame('{"securitySchemes":[{"type":"oauth2","scopes":["read"]}]}', Json::encodeJs(JsonAssert::at($result, 'tools', 1, '_meta')));
     }
 
     #[Group('ac-01-26')]
