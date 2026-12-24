@@ -167,7 +167,7 @@ final class SignalDrainTest extends TestCase
 
         $drain->install();
 
-        $this->assertSame([sprintf(self::DISABLED, 'pcntl_signal, pcntl_async_signals')], $this->logger->messages());
+        $this->assertSame([sprintf(self::DISABLED, 'pcntl_signal, pcntl_async_signals, pcntl_sigprocmask')], $this->logger->messages());
         $this->assertTrue($drain->disable(), 'nothing was installed');
     }
 
@@ -185,7 +185,7 @@ final class SignalDrainTest extends TestCase
         $drain->install();
 
         $this->assertSame([self::NO_PCNTL], $this->logger->messages());
-        $this->assertSame(['pcntl_signal', 'pcntl_signal_get_handler', 'pcntl_async_signals'], $asked->getArrayCopy(), 'checked once');
+        $this->assertSame(['pcntl_signal', 'pcntl_signal_get_handler', 'pcntl_async_signals', 'pcntl_sigprocmask'], $asked->getArrayCopy(), 'checked once');
         $this->assertTrue($drain->disable(), 'nothing was installed');
     }
 
@@ -249,6 +249,7 @@ final class SignalDrainTest extends TestCase
         yield 'pcntl_signal' => ['pcntl_signal'];
         yield 'pcntl_signal_get_handler' => ['pcntl_signal_get_handler'];
         yield 'pcntl_async_signals' => ['pcntl_async_signals'];
+        yield 'pcntl_sigprocmask' => ['pcntl_sigprocmask'];
     }
 
     #[Group('ac-03-10')]
@@ -300,6 +301,34 @@ final class SignalDrainTest extends TestCase
         $onInt(\SIGINT, null);
 
         $this->assertSame([\SIG_DFL], $seen, 'SIG_DFL was back when the drain started');
+    }
+
+    #[RequiresPhpExtension('pcntl')]
+    public function testTheDefaultHandlerUnblocksOnlyItsSignalBeforeTheDrain(): void
+    {
+        $this->resetHandlers();
+        $mask = [];
+        $queue = function () use (&$mask): EventQueue {
+            pcntl_sigprocmask(\SIG_BLOCK, [\SIGTERM], $mask);
+
+            return $this->queue;
+        };
+        (new SignalDrain($queue, $this->raise(...), static fn(string $function): bool => true, 'cli'))->install();
+        $before = [];
+        pcntl_sigprocmask(\SIG_BLOCK, [\SIGINT, \SIGTERM], $before);
+        $this->assertIsArray($before);
+
+        try {
+            $onInt = pcntl_signal_get_handler(\SIGINT);
+            $this->assertInstanceOf(\Closure::class, $onInt);
+            $onInt(\SIGINT, null);
+
+            $this->assertIsArray($mask);
+            $this->assertNotContains(\SIGINT, $mask);
+            $this->assertContains(\SIGTERM, $mask);
+        } finally {
+            pcntl_sigprocmask(\SIG_SETMASK, $before);
+        }
     }
 
     #[RequiresPhpExtension('pcntl')]

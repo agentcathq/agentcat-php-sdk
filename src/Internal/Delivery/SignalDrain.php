@@ -37,7 +37,7 @@ final class SignalDrain
     private const string NO_PCNTL = 'WARN: AgentCat cannot send waiting events at SIGTERM or SIGINT: ext-pcntl is not loaded; install ext-pcntl';
 
     /** The pcntl functions the drain calls. */
-    private const array FUNCTIONS = ['pcntl_signal', 'pcntl_signal_get_handler', 'pcntl_async_signals'];
+    private const array FUNCTIONS = ['pcntl_signal', 'pcntl_signal_get_handler', 'pcntl_async_signals', 'pcntl_sigprocmask'];
 
     /** @var \Closure(int): void */
     private readonly \Closure $raise;
@@ -128,6 +128,10 @@ final class SignalDrain
             }
             pcntl_signal($signal, function (int $signo, mixed $siginfo = null) use ($previous): void {
                 pcntl_signal($signo, $previous); // once: a second signal during the drain goes where it went before
+                if ($previous === \SIG_DFL) {
+                    // pcntl blocks signals during dispatch; restoring SIG_DFL alone no longer unblocks one without Zend Signals.
+                    pcntl_sigprocmask(\SIG_UNBLOCK, [$signo]);
+                }
                 $this->onSignal($signo, $previous, $siginfo);
             });
             $installedAny = true;
