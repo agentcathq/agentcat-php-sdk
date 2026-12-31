@@ -77,7 +77,7 @@
         "timestamp": {
             "type": "string",
             "format": "date-time",
-            "description": "Agent-provided timestamp of when the event occurred"
+            "description": "When the event occurred, in ISO 8601 with a time zone (`Z` or an offset). A value that is missing, is not a readable time, has no time zone, is more than 23 hours ahead of the receive time or is more than 30 days behind it is replaced by the receive time."
         },
         "user_intent": {
             "type": "string",
