@@ -218,7 +218,7 @@ final class BundleTest extends SymfonyTestCase
     /** @return iterable<string, array{array<string, mixed>, array<string, mixed>|null, string|null}> */
     public static function exclusions(): iterable
     {
-        $hyphen = ['servers' => ['my-conformance' => TestKernel::CONFORMANCE]]; // symfony/config writes the key as my_conformance
+        $hyphen = ['servers' => ['my-conformance' => TestKernel::CONFORMANCE]];
         yield 'a list' => [['exclude_servers' => ['conformance']], null, null];
         yield 'a string' => [['exclude_servers' => 'conformance'], null, null];
         yield 'a name with a hyphen' => [['exclude_servers' => ['my-conformance']], $hyphen, null];
@@ -246,31 +246,33 @@ final class BundleTest extends SymfonyTestCase
         $this->assertUntouched([...self::ON, ...$exclusion], $mcp);
     }
 
-    /** @return iterable<string, array{mixed, array<string, mixed>}> */
+    /** @return iterable<string, array{mixed, bool}> */
     public static function writtenNames(): iterable
     {
-        $second = [new Reference('agentcat.builder_configurator.second'), 'configure'];
-        yield 'a list' => [[5, 'conformance', 'my-third', '%env(AGENTCAT_TEST_EXCLUDE)%'], ['conformance' => null, 'second' => $second, 'my_third' => null]];
-        yield 'a string' => ['conformance', ['conformance' => null, 'second' => $second, 'my_third' => [new Reference('agentcat.builder_configurator.my_third'), 'configure']]];
+        yield 'a list' => [[5, 'conformance', 'my-third', '%env(AGENTCAT_TEST_EXCLUDE)%'], true];
+        yield 'a string' => ['conformance', false];
     }
 
     /**
      * A name written in the configuration leaves the builder's definition as it is (no configurator), one from an
      * environment variable reaches the configurator, which leaves the server untracked. An entry that is no name never
      * fails the compile.
-     *
-     * @param array<string, mixed> $configurators
      */
     #[DataProvider('writtenNames')]
     #[MaximumDuration(1000)]
-    public function testAWrittenNameIsRemovedWhenTheContainerCompiles(mixed $exclusion, array $configurators): void
+    public function testAWrittenNameIsRemovedWhenTheContainerCompiles(mixed $exclusion, bool $thirdExcluded): void
     {
         putenv('AGENTCAT_TEST_EXCLUDE=second');
         $probe = new DefinitionsProbe();
 
         $this->kernel(agentcat: [...self::ON, 'exclude_servers' => $exclusion], probe: $probe, mcp: ['servers' => [...TestKernel::TWO_SERVERS['servers'], 'my-third' => ['name' => 'third-server', 'http' => ['path' => '/mcp/third']] + TestKernel::CONFORMANCE]]);
 
-        $this->assertEquals($configurators, array_map(static fn(array $builder): mixed => $builder['configurator'], $probe->builders));
+        $third = array_key_exists('my-third', $probe->builders) ? 'my-third' : 'my_third';
+        $this->assertEquals([
+            'conformance' => null,
+            'second' => [new Reference('agentcat.builder_configurator.second'), 'configure'],
+            $third => $thirdExcluded ? null : [new Reference('agentcat.builder_configurator.' . $third), 'configure'],
+        ], array_map(static fn(array $builder): mixed => $builder['configurator'], $probe->builders));
     }
 
     /** A variable that names another server excludes nothing here. */
@@ -403,6 +405,23 @@ final class BundleTest extends SymfonyTestCase
         $this->http($kernel)->callTool('echo', ['msg' => 'hi', 'session_id' => self::SESSION]);
 
         $this->assertSame([self::OTHER_PROJECT], $this->projects());
+    }
+
+    #[MaximumDuration(1000)]
+    public function testHyphenAndUnderscoreServersKeepSeparateProjects(): void
+    {
+        $kernel = $this->kernel(
+            agentcat: [...self::ON, 'projects' => ['my-conformance' => self::OTHER_PROJECT, 'my_conformance' => null]],
+            mcp: ['servers' => [
+                'my-conformance' => TestKernel::CONFORMANCE,
+                'my_conformance' => ['name' => 'second-server', 'http' => ['path' => '/mcp/second']] + TestKernel::CONFORMANCE,
+            ]],
+        );
+
+        $this->http($kernel)->callTool('echo', ['msg' => 'hi', 'session_id' => self::SESSION]);
+        $this->http($kernel, '/mcp/second')->callTool('echo', ['msg' => 'hi', 'session_id' => self::SESSION]);
+
+        $this->assertSame([self::OTHER_PROJECT, self::PROJECT], $this->projects());
     }
 
     /** The bundle's own keys: each of a wrong type logs one line, once, and its default is used. */

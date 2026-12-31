@@ -71,12 +71,12 @@ final class AgentCatBundleTest extends TestCase
         $this->assertSame(['internal', 'admin'], $this->process(['exclude_servers' => ['internal', 'admin']])['exclude_servers'] ?? null);
     }
 
-    /** The keys of `projects` are written as symfony/mcp-bundle writes the keys of `mcp.servers`. */
+    /** Keep project keys as written; the tracker resolves them against the bundle's server names. */
     public function testProjectsAreServerNamesAndProjectIds(): void
     {
         $projects = $this->process(['projects' => ['main' => 'proj_m', 'my-server' => '%env(default::AGENTCAT_MY_SERVER_PROJECT_ID)%', 'other' => null]])['projects'] ?? null;
 
-        $this->assertSame(['main' => 'proj_m', 'my_server' => '%env(default::AGENTCAT_MY_SERVER_PROJECT_ID)%', 'other' => null], $projects);
+        $this->assertSame(['main' => 'proj_m', 'my-server' => '%env(default::AGENTCAT_MY_SERVER_PROJECT_ID)%', 'other' => null], $projects);
     }
 
     /** The bool keys keep what they are given, for the D44 words at runtime: `%env(AGENTCAT_ENABLE_TRACING)%` compiles. */

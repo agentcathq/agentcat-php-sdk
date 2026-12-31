@@ -109,7 +109,7 @@ final class ServerTracker
             $this->options ??= ConfigOptions::options($keys['options'], self::BRIDGE_KEYS, $this->services->get(...));
             // A null entry (`%env(default::…)%` of an unset variable) is the configured project; without one, the
             // client reads AGENTCAT_PROJECT_ID (D36).
-            $client->track($builder, $keys['projects'][$server] ?? $keys['project'], $this->options);
+            $client->track($builder, ServerNames::project($server, $keys['projects'], $this->servers) ?? $keys['project'], $this->options);
             if (TrackedServers::get($builder) instanceof TrackedServer) {
                 $this->tracked[$server] = true; // a server that AgentCat did not track (off, or failed) keeps its answers
             }
