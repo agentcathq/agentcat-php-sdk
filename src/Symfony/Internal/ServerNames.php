@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace AgentCat\Symfony\Internal;
 
 /**
- * Which servers `agentcat.exclude_servers` names (D53, by `mcp.servers` name). symfony/config writes a key
- * `my-server` of `mcp.servers` as `my_server`, unless the key holds an underscore or its other spelling is a key too,
- * so a name selects a server by either spelling, as the customer wrote it next to `mcp.servers`.
+ * Resolves exclusions and project keys against the names tagged by symfony/mcp-bundle. Older releases normalize
+ * `my-server` to `my_server`, unless the key holds an underscore or its other spelling is a key too. Newer releases
+ * keep hyphens. An exact server name takes precedence over the normalized spelling.
  *
  * @internal
  */
@@ -26,6 +26,24 @@ final class ServerNames
         }
 
         return false;
+    }
+
+    /**
+     * @param array<array-key, ?string> $projects
+     * @param list<string>             $servers
+     */
+    public static function project(string $server, array $projects, array $servers): ?string
+    {
+        if (array_key_exists($server, $projects)) {
+            return $projects[$server];
+        }
+        foreach ($projects as $name => $project) {
+            if (is_string($name) && self::server($name, $servers) === $server) {
+                return $project;
+            }
+        }
+
+        return null;
     }
 
     /**
